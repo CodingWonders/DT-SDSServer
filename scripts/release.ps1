@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-    Builds the SDS release packages: the server and the sample web client, both self-contained.
+    Builds the SDS release packages: the server and the sample web client, both framework-dependent.
 
 .DESCRIPTION
-    For every runtime identifier the script publishes Sds.Server and Sds.Web as self-contained
-    applications (the .NET runtime is included, nothing has to be installed on the target
-    machine), then packs each one into its own ZIP file:
+    For every runtime identifier the script publishes Sds.Server and Sds.Web as framework-dependent
+    applications (the target machine needs the ASP.NET Core Runtime 10; the DISMTools installer
+    installs it when it is missing), then packs each one into its own ZIP file:
 
         artifacts\release\<Version>\SdsServer-<Version>-<Runtime>.zip
         artifacts\release\<Version>\SdsWeb-<Version>-<Runtime>.zip
@@ -13,7 +13,7 @@
 
     The server package also carries SharpPXE (the network boot server, git submodule in
     external\SharpPXE) in its SharpPXE folder: SharpPXE.exe (Native AOT), SharpPXE.Gui.exe
-    (self-contained single file), SharpPXE.ini and files\. SharpPXE is 64-bit only, so it is
+    (framework-dependent single file, needs the .NET Desktop Runtime 10), SharpPXE.ini and files\. SharpPXE is 64-bit only, so it is
     left out of win-x86 packages.
 
     Steps:
@@ -125,8 +125,8 @@ function Get-DefaultVersion {
 }
 
 function Publish-SharpPXE {
-    # Same output as SharpPXE's own build.ps1, except that the GUI is self-contained like the
-    # rest of the release (no .NET Desktop Runtime needed). SharpPXE keeps its own version.
+    # Same output as SharpPXE's own build.ps1: the GUI is a framework-dependent single file that
+    # uses the installed .NET 10 Desktop Runtime. SharpPXE keeps its own version.
     param([string] $Rid, [string] $Destination)
 
     Write-Host "Publishing SharpPXE ($Rid)" -ForegroundColor Cyan
@@ -135,11 +135,9 @@ function Publish-SharpPXE {
         'publish', $sharpPxeGui,
         '-c', $Configuration,
         '-r', $Rid,
-        '--self-contained', 'true',
+        '--self-contained', 'false',
         '-o', $Destination,
         '-p:PublishSingleFile=true',
-        '-p:IncludeNativeLibrariesForSelfExtract=true',
-        '-p:EnableCompressionInSingleFile=true',
         '--nologo'
     )
 
@@ -222,7 +220,7 @@ foreach ($rid in $Runtime) {
             'publish', $project.Path,
             '-c', $Configuration,
             '-r', $rid,
-            '--self-contained', 'true',
+            '--self-contained', 'false',
             '-o', $staging,
             "-p:Version=$Version",
             '--nologo'
