@@ -381,33 +381,33 @@ public class AutomaticHttpsTests
         return request.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddDays(1));
     }
 
-    private static (string Status, Microsoft.Extensions.Configuration.ConfigurationManager Config, System.Security.Authentication.SslProtocols? Protocols, string? Subject) Run(
+    private static (string Status, Microsoft.Extensions.Configuration.ConfigurationManager Config, System.Security.Authentication.SslProtocols? Protocols, string? Thumbprint) Run(
         bool certificateInstalled, params (string Key, string Value)[] settings)
     {
         var config = new Microsoft.Extensions.Configuration.ConfigurationManager();
         Microsoft.Extensions.Configuration.MemoryConfigurationBuilderExtensions.AddInMemoryCollection(config,
             settings.Select(s => new KeyValuePair<string, string?>(s.Key, s.Value)));
 
-        string? askedSubject = null;
+        string? askedThumbprint = null;
         System.Security.Authentication.SslProtocols? protocols = null;
         var status = Sds.Server.Infrastructure.AutomaticHttps.Configure(
             config,
-            subject =>
+            thumbprint =>
             {
-                askedSubject = subject;
+                askedThumbprint = thumbprint ?? "(default subject)";
                 return certificateInstalled ? (NewCertificate(), System.Security.Cryptography.X509Certificates.StoreLocation.CurrentUser) : null;
             },
             (_, p) => protocols = p);
-        return (status, config, protocols, askedSubject);
+        return (status, config, protocols, askedThumbprint);
     }
 
     [Fact]
     public void Adds_https_next_to_every_http_address()
     {
-        var (status, config, protocols, subject) = Run(true, ("urls", "http://*:8350;http://localhost:9000"));
+        var (status, config, protocols, thumbprint) = Run(true, ("urls", "http://*:8350;http://localhost:9000"));
 
         Assert.StartsWith("HTTPS is on: port 8352", status);
-        Assert.Equal("SDS Server HTTPS", subject);
+        Assert.Equal("(default subject)", thumbprint);
         Assert.Equal("http://*:8350", config["Kestrel:Endpoints:Http0:Url"]);
         Assert.Equal("http://localhost:9000", config["Kestrel:Endpoints:Http1:Url"]);
         Assert.Equal("https://*:8352", config["Kestrel:Endpoints:AutoHttps:Url"]);
@@ -417,9 +417,24 @@ public class AutomaticHttpsTests
     }
 
     [Fact]
-    public void Uses_configured_port_and_subject() =>
-        Assert.Equal(("https://*:9443", "Lab cert"), Run(true, ("urls", "http://*:8350"), ("Sds:HttpsPort", "9443"), ("Sds:HttpsCertificateSubject", "Lab cert"))
-            is var r ? (r.Config["Kestrel:Endpoints:AutoHttps:Url"], r.Subject) : default);
+    public void Uses_configured_port_and_thumbprint() =>
+        Assert.Equal(("https://*:9443", "AB12CD34EF"), Run(true, ("urls", "http://*:8350"), ("Sds:HttpsPort", "9443"), ("Sds:HttpsCertificateThumbprint", "\u200eab 12 cd:34 ef"))
+            is var r ? (r.Config["Kestrel:Endpoints:AutoHttps:Url"], r.Thumbprint) : default);
+
+    [Fact]
+    public void Missing_stored_certificate_names_the_thumbprint()
+    {
+        var (status, _, protocols, _) = Run(false, ("Sds:HttpsCertificateThumbprint", "AB12"));
+        Assert.Contains("thumbprint AB12", status);
+        Assert.Null(protocols);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("  ", null)]
+    [InlineData("\u200eab cd 01", "ABCD01")]
+    public void Thumbprint_is_normalized(string? configured, string? expected) =>
+        Assert.Equal(expected, Sds.Core.Networking.SdsCertificate.NormalizeThumbprint(configured));
 
     [Fact]
     public void Without_certificate_nothing_changes()
@@ -433,20 +448,20 @@ public class AutomaticHttpsTests
     [Fact]
     public void Own_kestrel_endpoints_win()
     {
-        var (status, config, protocols, subject) = Run(true, ("Kestrel:Endpoints:Mine:Url", "https://*:443"));
+        var (status, config, protocols, thumbprint) = Run(true, ("Kestrel:Endpoints:Mine:Url", "https://*:443"));
         Assert.Contains("Kestrel:Endpoints is configured", status);
         Assert.Single(config.GetSection("Kestrel:Endpoints").GetChildren());
         Assert.Null(protocols);
-        Assert.Null(subject);
+        Assert.Null(thumbprint);
     }
 
     [Fact]
     public void Port_zero_turns_it_off()
     {
-        var (status, _, protocols, subject) = Run(true, ("Sds:HttpsPort", "0"));
+        var (status, _, protocols, thumbprint) = Run(true, ("Sds:HttpsPort", "0"));
         Assert.Contains("turned off", status);
         Assert.Null(protocols);
-        Assert.Null(subject);
+        Assert.Null(thumbprint);
     }
 }
 
@@ -501,5 +516,45 @@ public class TrustRedirectTests
 
         public override Microsoft.AspNetCore.Mvc.ValidationProblemDetails CreateValidationProblemDetails(Microsoft.AspNetCore.Http.HttpContext httpContext, Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary modelStateDictionary, int? statusCode = null, string? title = null, string? type = null, string? detail = null, string? instance = null) =>
             new(modelStateDictionary) { Status = statusCode };
+    }
+}
+
+/// <summary>Unit tests of job progress reporting.</summary>
+public class JobContextTests
+{
+    /// <summary>Progress never goes back, so restarting sub operations do not move the bar back.</summary>
+    [Fact]
+    public void ProgressIsMonotonic()
+    {
+        var ctx = new Sds.Core.Jobs.JobContext(Guid.NewGuid());
+        ctx.Report(40);
+        ctx.Report(10);
+        Assert.Equal(40, ctx.Snapshot().Percent);
+        ctx.Report(250);
+        Assert.Equal(100, ctx.Snapshot().Percent);
+    }
+
+    /// <summary>A range maps a step's 0 to 100 onto its share of the job.</summary>
+    [Fact]
+    public void RangeMapsOntoShare()
+    {
+        var ctx = new Sds.Core.Jobs.JobContext(Guid.NewGuid());
+        ctx.Range(50, 100).Report(50);
+        Assert.Equal(75, ctx.Snapshot().Percent);
+    }
+
+    /// <summary>The version changes on each real change only, so unchanged state is not saved again.</summary>
+    [Fact]
+    public void VersionTracksChanges()
+    {
+        var ctx = new Sds.Core.Jobs.JobContext(Guid.NewGuid());
+        var v0 = ctx.Snapshot().Version;
+        ctx.SetStage("Exporting");
+        var v1 = ctx.Snapshot().Version;
+        ctx.SetStage("Exporting");
+        ctx.Report(0);
+        Assert.NotEqual(v0, v1);
+        Assert.Equal(v1, ctx.Snapshot().Version);
+        Assert.Equal("Exporting", ctx.Snapshot().Stage);
     }
 }

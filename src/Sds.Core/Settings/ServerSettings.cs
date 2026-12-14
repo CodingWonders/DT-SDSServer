@@ -123,4 +123,10 @@ public sealed record ServerSettings
 
     /// <summary>Multicast: fall back to unicast for disconnected clients.</summary>
     public bool MulticastFallbackToUnicast { get; init; } = true;
+
+    /// <summary>Multicast: send rate of the fastest stream in KBps (0 = unlimited).</summary>
+    public int MulticastMaxRateKbps { get; init; } = 12_500;
+
+    /// <summary>Multicast: IP time to live of multicast packets (1 keeps them on the local subnet).</summary>
+    public int MulticastTimeToLive { get; init; } = 1;
 }

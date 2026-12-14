@@ -102,7 +102,7 @@ Each [ClientImageDto](reference/models.md#clientimagedto) carries UNC paths on t
 
 Apply `metadataUnc` with `resourceUnc` registered as a reference file (with `wimgapi.dll`: `WIMCreateFile` on the metadata WIM, `WIMSetReferenceFile` on `Res.RWM`, then `WIMLoadImage` index 1 and `WIMApplyImage`), the same way WDS clients do. The metadata WIM holds a single image at index 1. Driver packages are at `uncPath` / `infUnc` on the `drivers` share.
 
-For multicast, see [client multicast](api/client.md#post-apiclientmulticastimageidjoin).
+To receive the image by multicast instead of reading it from the share, see [Receiving a transmission](api/multicast.md#receiving-a-transmission).
 
 ## 6. Log
 

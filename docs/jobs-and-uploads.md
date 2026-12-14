@@ -35,14 +35,18 @@ Location: http://sds01:8350/api/jobs/5b1f0f6e-0c3a-4f55-9a7e-4d1f3c3e2b10
 
 ### Polling
 
-Poll `GET /api/jobs/{id}` until `status` is `Succeeded` or `Failed`. Every one or two seconds is enough: progress is saved at most once a second.
+Poll `GET /api/jobs/{id}` until `status` is `Succeeded` or `Failed`. Every one or two seconds is enough: progress is saved at most once a second, and the latest value is always saved.
 
 | `status` | Meaning |
 |---|---|
 | `Queued` | Waiting for a free worker. At most `MaxConcurrentJobs` (default 2) run at the same time. |
-| `Running` | `progress` goes from 0 to 100 |
+| `Running` | `progress` goes from 0 to 100 and `stage` says what the job is doing |
 | `Succeeded` | `progress` is 100 and `resultJson` holds the result |
-| `Failed` | `error` holds the message |
+| `Failed` | `error` holds the message and `stage` where the job stopped |
+
+Progress never goes down. Jobs made of several steps (a copy is an export then an add) give each step a share of the bar and name it in `stage`, for example `Exporting from Windows 11 (step 1 of 2)`. A job waiting for another job on the same image group says so in `stage` (`Waiting for other jobs on Windows 11`).
+
+To estimate the time left, divide the time between `startedUtc` and `progressUtc` by `progress` and multiply by `100 - progress`. The web console does this and shows it in the job tray.
 
 `resultJson` is a **string** that contains JSON (camelCase). Parse it a second time:
 

@@ -83,6 +83,9 @@ public sealed class ShareLayout
     /// </summary>
     public string ExportStaging => Path.Combine(Staging, "exports");
 
+    /// <summary>Cached standalone WIMs sent by multicast transmissions (Staging\multicast\&lt;imageId&gt;\).</summary>
+    public string MulticastStaging => Path.Combine(Staging, "multicast");
+
     /// <summary>Scratch folder handed to wimgapi.</summary>
     public string WimTemp => Path.Combine(DataDirectory, "Staging", "wimtemp");
 

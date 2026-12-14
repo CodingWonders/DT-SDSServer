@@ -42,8 +42,8 @@ Any value can also be set with environment variables (`Sds__Volume=E:`) or comma
 | `PasswordSignIn` | true | Allow sign-in with a Windows user name and password (`POST /api/auth/login`). See [Password sign-in](../authentication.md#password-sign-in). |
 | `AllowPasswordSignInOverHttp` | false | Accept password sign-in over plain HTTP from other machines. Leave off: passwords would cross the network in clear text. Loopback is always accepted. |
 | `SessionMinutes` | 480 | Minutes without use before a password session ends |
-| `HttpsPort` | 8352 | Port of the HTTPS endpoint added automatically when the certificate `HttpsCertificateSubject` is installed. 0 turns it off. Ignored when `Kestrel:Endpoints` is configured. See [HTTPS](#https). |
-| `HttpsCertificateSubject` | `SDS Server HTTPS` | Common name of that certificate, looked up in `LocalMachine\My`, then `CurrentUser\My` |
+| `HttpsPort` | 8352 | Port of the HTTPS endpoint added automatically when the certificate `HttpsCertificateThumbprint` is installed. 0 turns it off. Ignored when `Kestrel:Endpoints` is configured. See [HTTPS](#https). |
+| `HttpsCertificateThumbprint` | empty | Thumbprint of that certificate, looked up in `LocalMachine\My`, then `CurrentUser\My`. `New-SdsCertificate.ps1` stores it. Spaces and colons are ignored. Empty uses the newest valid `CN=SDS Server HTTPS` (a certificate from an older version of the script) |
 
 `BUILTIN\Administrators` always has the Admin role, whatever the configuration.
 
@@ -63,19 +63,19 @@ Run `New-SdsCertificate.ps1` (next to `SdsServer.exe`, source in `scripts/`) as 
 
 The script creates a self-signed certificate `CN=SDS Server HTTPS` for the computer name, `localhost` and the machine's IP addresses, and exports its public part (`SdsServer.cer`). The certificate goes into the machine store (`LocalMachine\My`) by default, which the service and an elevated server read, and is valid for 2 years from the moment it is created; run the script again to renew it. Use `-StoreLocation CurrentUser` only when the server runs unelevated under your account. `-Restart` restarts the `SDS` service.
 
-Nothing has to be edited. At startup the server looks for that certificate in `LocalMachine\My`, then `CurrentUser\My`, and when it finds a valid one whose private key it can open, it:
+Nothing has to be edited by hand: the script stores the certificate's thumbprint in the application settings, `Sds:HttpsCertificateThumbprint` in the server's `appsettings.json` (next to the script) and `HttpsCertificateThumbprint` in the Web Console's `appsettings.json` when it finds the console on this machine (a running `SdsWeb`, a service that runs `SdsWeb.exe`, or an `SdsWeb` folder next to the server's folder; `-WebSettingsPath` names it otherwise). At startup the server loads the certificate with that thumbprint from `LocalMachine\My`, then `CurrentUser\My`, and when it is valid, meant for server authentication and its private key can be opened, it:
 
 - adds an HTTPS endpoint on `HttpsPort` (8352), limited to TLS 1.2 and 1.3, next to its HTTP addresses,
 - adds the port to its firewall rule,
 - logs `HTTPS is on: ...` (or why it is off).
 
-The Web Console on the same machine uses the same certificate: its port 8351 then answers both `http://` and `https://` (it tells them apart by the first byte of each connection), redirects `http://` to `https://` on the same address, and calls the API over HTTPS on 8352 (`SdsApiScheme` `auto`). Its `Https` setting (default `true`) turns this off. Without the certificate the console stays HTTP only.
+The Web Console on the same machine uses the same certificate (its own `HttpsCertificateThumbprint`): its port 8351 then answers both `http://` and `https://` (it tells them apart by the first byte of each connection), redirects `http://` to `https://` on the same address, and calls the API over HTTPS on 8352 (`SdsApiScheme` `auto`). Its `Https` setting (default `true`) turns this off. Without the certificate the console stays HTTP only.
 
 Browsers do not trust a self-signed certificate, and a page cannot show the certificate prompt for its API calls. The Web Console takes care of it from the sign-in page: when it cannot reach the API over HTTPS, it sends the browser to the API's `GET /api/trust` once, the browser shows its certificate warning there, and after the user accepts, the API sends the browser straight back to the console. `/api/trust` only redirects to pages allowed by the CORS policy (`CorsOrigins`, or the console on this server). To avoid the warning altogether, import `SdsServer.cer` on the client machines. Run the script again when the server's IP address changes.
 
 ### Your own certificate
 
-With a certificate from your certificate authority, configure the endpoints yourself. Explicit `Kestrel:Endpoints` turn the automatic endpoint off, and they replace `Urls`, so list the HTTP endpoint too:
+With a certificate from your certificate authority installed in `LocalMachine\My`, set its thumbprint in `Sds:HttpsCertificateThumbprint` (and in the Web Console's `HttpsCertificateThumbprint`): the server then uses it for the automatic endpoint exactly as above. To control the endpoints yourself instead, configure them. Explicit `Kestrel:Endpoints` turn the automatic endpoint off, and they replace `Urls`, so list the HTTP endpoint too:
 
 ```json
 {

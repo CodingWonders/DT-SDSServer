@@ -132,5 +132,7 @@ Role: **Admin** = `SdsAdmin` policy, **Reader** = `SdsReader` policy, **User** =
 | POST | `/api/client/name` | User | Generate a computer name |
 | POST | `/api/client/drivers/query` | User | Driver packages for this hardware |
 | POST | `/api/client/multicast/{imageId}/join` | User | Join the multicast of an image |
+| GET | `/api/client/multicast/{id}` | User | Get a transmission and its session |
 | POST | `/api/client/multicast/{id}/clients/{clientId}` | User | Report multicast progress or leave |
+| POST | `/api/client/multicast/{id}/clients/{clientId}/nack` | User | Ask for missed blocks again |
 | GET | `/openapi/v1.json` | Anonymous | OpenAPI document |

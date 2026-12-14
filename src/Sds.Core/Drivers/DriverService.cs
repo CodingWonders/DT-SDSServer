@@ -148,6 +148,7 @@ public sealed class DriverService(
                 if (File.Exists(source) && source.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
                 {
                     // ZIP: extract to staging first.
+                    ctx.SetStage($"Extracting {Path.GetFileName(source)}");
                     extracted = Path.Combine(layout.Staging, "drivers", Guid.NewGuid().ToString("N"));
                     ZipFile.ExtractToDirectory(source, extracted);
                     root = extracted;
@@ -157,6 +158,7 @@ public sealed class DriverService(
                 var result = new DriverImportResult([], [], []);
                 for (int i = 0; i < infs.Length; i++)
                 {
+                    ctx.SetStage($"Importing {Path.GetFileName(infs[i])} ({i + 1} of {infs.Length})");
                     await ImportInfAsync(infs[i], archFilter, request, result, token);
                     ctx.Report((i + 1) * 100 / Math.Max(1, infs.Length));
                 }

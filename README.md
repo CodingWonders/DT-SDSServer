@@ -82,7 +82,7 @@ Windows Negotiate (Kerberos/NTLM), or, for browsers, a Windows user name and pas
 | Pending devices | `GET /api/pending-devices`, `POST /api/pending-devices/{id}/approve`, `.../reject`, `POST /api/pending-devices/approve-all`, `DELETE` |
 | Multicast | `GET/POST /api/multicast`, `GET/DELETE /api/multicast/{id}`, `POST .../start`, `.../stop`, `DELETE .../clients/{clientId}` |
 | Client logs | `GET /api/client-logs` |
-| Client | `POST /api/client/register`, `GET /api/client/requests/{id}`, `GET /api/client/unattend/{arch}`, `GET /api/client/images`, `POST /api/client/name`, `POST /api/client/drivers/query`, `POST /api/client/logs`, `POST /api/client/multicast/{imageId}/join` |
+| Client | `POST /api/client/register`, `GET /api/client/requests/{id}`, `GET /api/client/unattend/{arch}`, `GET /api/client/images`, `POST /api/client/name`, `POST /api/client/drivers/query`, `POST /api/client/logs`, `POST /api/client/multicast/{imageId}/join`, `GET /api/client/multicast/{id}`, `POST /api/client/multicast/{id}/clients/{clientId}`, `POST .../nack` |
 
 Long operations (add, export, copy, move, replace, compact, driver import) return `202 Accepted` with a job to poll. The OpenAPI document is at `/openapi/v1.json`.
 

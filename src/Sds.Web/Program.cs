@@ -6,7 +6,8 @@
 // and nothing here needs to hold or forward credentials.
 //
 // Steps:
-//   0. When the SDS certificate (New-SdsCertificate.ps1) is installed, the console port speaks
+//   0. When the SDS certificate (New-SdsCertificate.ps1, thumbprint in the setting
+//      "HttpsCertificateThumbprint") is installed, the console port speaks
 //      HTTP and HTTPS (TlsOnSamePort), and plain HTTP requests are redirected to HTTPS on the
 //      same address. Without it, the console is HTTP only, as before.
 //   1. Create the inbound firewall rule for the console port when it is missing.
@@ -21,7 +22,6 @@
 
 using System.Net;
 using System.Net.Sockets;
-using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Sds.Core.Networking;
 using Sds.Web;
@@ -34,7 +34,7 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 
 // Step 0: HTTPS on the console port(s) as well, with the same certificate as the API.
 var certificate = builder.Configuration.GetValue("Https", true)
-    ? SdsCertificate.Find(builder.Configuration["HttpsCertificateSubject"])
+    ? SdsCertificate.Find(builder.Configuration["HttpsCertificateThumbprint"])
     : null;
 if (certificate is { } found)
 {
@@ -46,8 +46,8 @@ var app = builder.Build();
 
 if (certificate is { } active)
 {
-    app.Logger.LogInformation("HTTPS is on (same port as HTTP) with certificate CN={Subject} ({Thumbprint}, {Location}\\My)",
-        active.Certificate.GetNameInfo(X509NameType.SimpleName, false), active.Certificate.Thumbprint, active.Location);
+    app.Logger.LogInformation("HTTPS is on (same port as HTTP) with certificate {Subject} ({Thumbprint}, {Location}\\My)",
+        active.Certificate.Subject, active.Certificate.Thumbprint, active.Location);
 
     // Plain HTTP goes to the same address over HTTPS. A temporary redirect, not HSTS: if the
     // certificate is removed later, http:// must work again (and HSTS would also stop browsers
@@ -66,7 +66,14 @@ if (certificate is { } active)
 }
 else
 {
-    app.Logger.LogInformation("HTTPS is off: no SDS certificate found (run New-SdsCertificate.ps1 next to SdsServer.exe and restart to turn it on)");
+    if (SdsCertificate.NormalizeThumbprint(app.Configuration["HttpsCertificateThumbprint"]) is { } thumbprint)
+    {
+        app.Logger.LogWarning("HTTPS is off: the certificate with thumbprint {Thumbprint} (HttpsCertificateThumbprint) is missing, expired, not for server authentication or its private key cannot be read", thumbprint);
+    }
+    else
+    {
+        app.Logger.LogInformation("HTTPS is off: no SDS certificate found (run New-SdsCertificate.ps1 next to SdsServer.exe and restart to turn it on)");
+    }
 }
 
 // Step 1: same behaviour as the server: create the rule once, never modify an existing one.

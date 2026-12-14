@@ -248,6 +248,14 @@ public static class WdsImageFormat
 
                 using var source = WimFile.Open(original, writable: false, temporaryPath);
                 source.AddReference(resourcePath);
+                if (progress is not null)
+                {
+                    // Spread this image's export over its share of the first 90 percent.
+                    int done = i;
+                    source.RegisterProgress(new InlineProgress<int>(p =>
+                        progress.Report((done * 100 + Math.Clamp(p, 0, 100)) * 90 / (100 * metadataFiles.Length))));
+                }
+
                 using var image = source.LoadImage(1);
 
                 using (var resource = WimFile.Create(newResource, compression, temporaryPath, openIfExists: true))

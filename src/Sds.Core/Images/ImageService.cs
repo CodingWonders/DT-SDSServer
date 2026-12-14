@@ -302,8 +302,10 @@ public sealed class ImageService(
                 var added = new List<ImageDto>();
                 for (int n = 0; n < indexes.Count; n++)
                 {
-                    int slice = n;
-                    var progress = new InlineProgress<int>(p => ctx.Report((slice * 100 + p) / indexes.Count));
+                    ctx.SetStage(indexes.Count == 1
+                        ? $"Adding image {indexes[n]}"
+                        : $"Adding image {indexes[n]} ({n + 1} of {indexes.Count})");
+                    var progress = ctx.Range(n * 100 / indexes.Count, (n + 1) * 100 / indexes.Count);
                     added.Add(await AddSingleImageAsync(group.Name, source, indexes[n], request, progress, token));
                 }
 
@@ -393,11 +395,32 @@ public sealed class ImageService(
 
             // Readers do not need the group lock for consistency of the source files, but a
             // concurrent compaction would replace Res.RWM underneath us, so take it.
+            ctx.SetStage($"Waiting for other jobs on {group}");
             using var _ = await LockGroupAsync(group, token);
+            ctx.SetStage("Exporting image");
             var info = WdsImageFormat.ExportImage(layout.ImageFile(group, image.FileName), layout.ResourceFile(group), destination,
                 Compression, layout.WimTemp, request.Append, request.Name, request.Description, ctx.Progress);
             return new ExportResult(destination, new FileInfo(destination).Length, info.Index, info.Name, staged);
         }, ct);
+    }
+
+    /// <summary>
+    /// Exports an image to a standalone WIM for multicast, under the group lock.
+    /// </summary>
+    internal async Task ExportForMulticastAsync(int id, string destination, CancellationToken ct = default)
+    {
+        var image = await LoadImageAsync(id, ct);
+        var group = image.ImageGroup!.Name;
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        using var _ = await LockGroupAsync(group, ct);
+        await Task.Run(() => WdsImageFormat.ExportImage(layout.ImageFile(group, image.FileName), layout.ResourceFile(group), destination, Compression, layout.WimTemp), ct);
+    }
+
+    /// <summary>Path of an image's metadata WIM (used to key cached multicast payloads).</summary>
+    internal async Task<string> GetImageFilePathAsync(int id, CancellationToken ct = default)
+    {
+        var image = await LoadImageAsync(id, ct);
+        return layout.ImageFile(image.ImageGroup!.Name, image.FileName);
     }
 
     /// <summary>Queues a copy (or move) of an image to another group.</summary>
@@ -418,13 +441,16 @@ public sealed class ImageService(
             Directory.CreateDirectory(Path.GetDirectoryName(temp)!);
             try
             {
+                ctx.SetStage($"Waiting for other jobs on {sourceGroup}");
                 using (await LockGroupAsync(sourceGroup, token))
                 {
+                    ctx.SetStage($"Exporting from {sourceGroup} (step 1 of {(move ? 3 : 2)})");
                     WdsImageFormat.ExportImage(layout.ImageFile(sourceGroup, image.FileName), layout.ResourceFile(sourceGroup), temp,
-                        Compression, layout.WimTemp, progress: new InlineProgress<int>(p => ctx.Report(p / 2)));
+                        Compression, layout.WimTemp, progress: ctx.Range(0, 50));
                 }
 
                 // Step 2: add it to the target group (split into the target Res.RWM).
+                ctx.SetStage($"Adding to {target.Name} (step 2 of {(move ? 3 : 2)})");
                 var unattend = image.UnattendFile is null ? null : await File.ReadAllTextAsync(layout.ImageUnattendFile(sourceGroup, image.FileName), token);
                 var added = await AddSingleImageAsync(target.Name, temp, 1, new AddImageRequest
                 {
@@ -434,11 +460,12 @@ public sealed class ImageService(
                     Priority = image.Priority,
                     Enabled = image.Enabled,
                     UnattendXml = unattend,
-                }, new InlineProgress<int>(p => ctx.Report(50 + p / 2)), token);
+                }, ctx.Range(50, move ? 98 : 100), token);
 
                 // Step 3 (move only): delete the original.
                 if (move)
                 {
+                    ctx.SetStage($"Removing from {sourceGroup} (step 3 of 3)");
                     await DeleteImageAsync(id, token);
                 }
 
@@ -470,7 +497,9 @@ public sealed class ImageService(
         {
             try
             {
+                ctx.SetStage($"Waiting for other jobs on {group}");
                 using var _ = await LockGroupAsync(group, token);
+                ctx.SetStage("Adding the new image");
                 var dir = layout.GroupDirectory(group);
                 var finalPath = layout.ImageFile(group, image.FileName);
                 var tempName = Path.GetFileNameWithoutExtension(image.FileName) + ".replacing.wim";
@@ -483,6 +512,7 @@ public sealed class ImageService(
                 // Add the new content under a temporary name, then swap it in, keeping the
                 // ACL (user filter) of the original file.
                 var info = WdsImageFormat.AddImage(source, request.Index, dir, tempName, Compression, layout.WimTemp, progress: ctx.Progress);
+                ctx.SetStage("Swapping in the new image");
                 WdsImageFormat.CopyAcl(finalPath, tempPath);
                 File.Replace(tempPath, finalPath, destinationBackupFileName: null);
 
@@ -540,7 +570,9 @@ public sealed class ImageService(
         var group = await GetGroupAsync(groupName, ct);
         return await jobs.EnqueueAsync("CompactGroup", $"Compact Res.RWM of {group.Name}", requestedBy, async (ctx, token) =>
         {
+            ctx.SetStage($"Waiting for other jobs on {group.Name}");
             using var _ = await LockGroupAsync(group.Name, token);
+            ctx.SetStage("Rebuilding Res.RWM");
             var reclaimed = WdsImageFormat.Compact(layout.GroupDirectory(group.Name), Compression, layout.WimTemp, ctx.Progress);
             var rwm = layout.ResourceFile(group.Name);
             return new CompactResult(group.Name, reclaimed, File.Exists(rwm) ? new FileInfo(rwm).Length : 0);

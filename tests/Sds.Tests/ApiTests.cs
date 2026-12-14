@@ -180,6 +180,7 @@ public class ApiTests : IClassFixture<SdsFactory>, IClassFixture<TestWim>
         Assert.Equal(HttpStatusCode.Accepted, add.StatusCode);
         var job = await WaitForJobAsync(client, await ReadAsync(add));
         Assert.Equal(100, job["progress"]!.GetValue<int>());
+        Assert.Null(job["stage"]);
 
         var images = (await ReadAsync(await client.GetAsync($"/api/image-groups/{group}/images"))).AsArray();
         Assert.Equal(["install.wim", "install-(2).wim"], images.Select(i => i!["fileName"]!.GetValue<string>()).Order().Reverse().ToArray());

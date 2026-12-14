@@ -96,7 +96,7 @@ public sealed class ServerController(
     }
 }
 
-/// <summary>Multicast transmissions (management only).</summary>
+/// <summary>Multicast transmissions.</summary>
 [ApiController]
 [Route("api/multicast")]
 [Authorize(Policy = SdsPolicies.Reader)]

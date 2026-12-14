@@ -110,6 +110,10 @@ export const simulatorView = {
         if (me) mc.get('clientId').input.value = me.id;
       }
     };
+    const session = () => {
+      const v = mc.values();
+      return run(`GET /api/client/multicast/${v.transmissionId}`, () => api('GET', `/api/client/multicast/${v.transmissionId}`));
+    };
     const progress = () => {
       const v = mc.values();
       return run('POST multicast progress', () =>
@@ -128,7 +132,7 @@ export const simulatorView = {
       step('4. Computer name (signed in)', naming.el, h('div', { class: 'toolbar', style: 'margin-top:8px' }, button('Generate name', name, ''))),
       step('5. Driver query (signed in)', hw.el, h('div', { class: 'toolbar', style: 'margin-top:8px' }, button('Query drivers', drivers, ''))),
       step('6. Client log (anonymous)', log.el, h('div', { class: 'toolbar', style: 'margin-top:8px' }, button('Send log entry', sendLog, ''))),
-      step('7. Multicast (signed in)', mc.el, h('div', { class: 'toolbar', style: 'margin-top:8px' }, button('Join', join, ''), button('Report progress', progress, ''))),
+      step('7. Multicast (signed in)', mc.el, h('div', { class: 'toolbar', style: 'margin-top:8px' }, button('Join', join, ''), button('Session', session, ''), button('Report progress', progress, ''))),
       h('h2', {}, 'Responses (newest first)'),
       out);
   },

@@ -10,7 +10,7 @@ Sources: `src/Sds.Core/**/*Dtos.cs`, `src/Sds.Core/Settings/ServerSettings.cs`, 
 - Drivers: [DriverPackageDto](#driverpackagedto), [HardwareIdDto](#hardwareiddto), [DriverImportRequest](#driverimportrequest), [DriverImportResult](#driverimportresult), [SkippedInf](#skippedinf), [UpdateDriverRequest](#updatedriverrequest), [DriverGroupDto](#drivergroupdto), [DriverGroupRequest](#drivergrouprequest), [DriverFilterDto](#driverfilterdto), [DriverGroupMembershipRequest](#drivergroupmembershiprequest), [DriverQueryRequest](#driverqueryrequest), [DriverMatchDto](#drivermatchdto)
 - Computers: [ComputerRequest](#computerrequest), [ComputerDto](#computerdto), [PendingDeviceDto](#pendingdevicedto), [ApproveRequest](#approverequest), [RejectRequest](#rejectrequest)
 - Client: [ClientRegisterRequest](#clientregisterrequest), [ClientDecision](#clientdecision), [ClientConfigurationDto](#clientconfigurationdto), [GenerateNameRequest](#generatenamerequest), [ClientLogRequest](#clientlogrequest), [ClientLogEntry](#clientlogentry)
-- Multicast: [MulticastRequest](#multicastrequest), [MulticastDto](#multicastdto), [MulticastClientDto](#multicastclientdto), [MulticastJoinRequest](#multicastjoinrequest)
+- Multicast: [MulticastRequest](#multicastrequest), [MulticastDto](#multicastdto), [MulticastSessionDto](#multicastsessiondto), [MulticastStreamDto](#multicaststreamdto), [MulticastClientDto](#multicastclientdto), [MulticastJoinRequest](#multicastjoinrequest), [MulticastNackRequest](#multicastnackrequest)
 - Server: [ServerSettings](server-settings.md), [ReconcileReport](#reconcilereport)
 
 ---
@@ -236,7 +236,9 @@ Image as seen by a deployment client. `fileName`, `priority` and `modifiedUtc` m
 | `type` | string | `AddImage`, `ExportImage`, `CopyImage`, `MoveImage`, `ReplaceImage`, `CompactGroup`, `ImportDrivers` |
 | `description` | string? | Human readable description |
 | `status` | [JobStatus](enums.md#jobstatus) | |
-| `progress` | int | 0 to 100 |
+| `progress` | int | 0 to 100. Never goes down while the job runs. |
+| `stage` | string? | What the job is doing, for example `Adding image 6 (2 of 3)` or `Waiting for other jobs on Windows 11`. Cleared on success; on failure, where the job stopped. |
+| `progressUtc` | date? | When `progress` or `stage` last changed. With `startedUtc`, enough to estimate the time left. |
 | `resultJson` | string? | On success: the result serialised as a JSON **string**. See [Jobs](../jobs-and-uploads.md#jobs). |
 | `error` | string? | On failure |
 | `requestedBy` | string? | Account that queued the job |
@@ -585,6 +587,29 @@ All fields optional; null uses the server default. See [approve](../api/pending-
 | `activatedUtc` | date? | |
 | `connectedClients` | int | Clients that have not left |
 | `clients` | [MulticastClientDto](#multicastclientdto)[] | Every client, including those that left |
+| `session` | [MulticastSessionDto](#multicastsessiondto)? | Where and what the server sends; null until the transmission is active and its payload is ready |
+| `lastError` | string? | Why the sender failed (payload export, no free address); `POST /api/multicast/{id}/start` retries |
+
+### MulticastSessionDto
+
+| Field | Type | Description |
+|---|---|---|
+| `sessionId` | long | Written in every packet; ignore packets with another id |
+| `blockSize` | int | Data bytes per packet (1400); block `i` is file bytes `i * blockSize` onwards |
+| `fileLength` | long | Length of the WIM in bytes |
+| `totalBlocks` | int | `ceil(fileLength / blockSize)` |
+| `sha256` | string | SHA-256 of the WIM, upper case hex |
+| `fallbackToUnicast` | bool | Whether a disconnected client should get the image from the share instead |
+| `streams` | [MulticastStreamDto](#multicaststreamdto)[] | One per stream of the transfer mode, fastest first |
+
+### MulticastStreamDto
+
+| Field | Type | Description |
+|---|---|---|
+| `index` | int | 0 is the fastest |
+| `address` | string | IPv4 multicast group |
+| `port` | int | UDP port |
+| `rateKBps` | int | Send rate; 0 = unlimited |
 
 ### MulticastClientDto
 
@@ -597,6 +622,8 @@ All fields optional; null uses the server default. See [approve](../api/pending-
 | `percentComplete` | int | |
 | `joinedUtc` | date | |
 | `leftUtc` | date? | Null while connected |
+| `stream` | int | Stream the client must listen to |
+| `disconnectReason` | string? | Set when the server or an administrator disconnected the client |
 
 ### MulticastJoinRequest
 
@@ -604,6 +631,12 @@ All fields optional; null uses the server default. See [approve](../api/pending-
 |---|---|
 | `macAddress` | string? |
 | `computerName` | string? |
+
+### MulticastNackRequest
+
+| Field | Type | Description |
+|---|---|---|
+| `ranges` | `{ "first": int, "count": int }`[] | Runs of missed blocks; at most 100000 blocks per request |
 
 ---
 

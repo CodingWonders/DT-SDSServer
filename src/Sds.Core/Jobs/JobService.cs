@@ -10,24 +10,80 @@ using Sds.Data.Entities;
 namespace Sds.Core.Jobs;
 
 /// <summary>Handle given to a running job so it can report progress.</summary>
+/// <remarks>
+/// Reports only update in memory state; <see cref="JobRunner"/> saves the latest state to the
+/// database about once a second, so calling <see cref="Report"/> often is cheap and the last
+/// value reported is never lost.
+/// </remarks>
 public sealed class JobContext
 {
-    private readonly Action<int> _report;
+    private readonly object _gate = new();
+    private int _percent;
+    private string? _stage;
+    private long _version;
 
-    internal JobContext(Guid id, Action<int> report)
+    internal JobContext(Guid id)
     {
         Id = id;
-        _report = report;
     }
 
     /// <summary>Job id.</summary>
     public Guid Id { get; }
 
-    /// <summary>Reports progress (0 to 100). Calls are throttled before reaching the database.</summary>
-    public void Report(int percent) => _report(Math.Clamp(percent, 0, 100));
+    /// <summary>
+    /// Reports progress (0 to 100). Progress never goes backwards: a lower value than one
+    /// already reported is ignored, so sub operations that restart their own counter (for
+    /// example the metadata pass after a resource export) do not make the bar jump back.
+    /// </summary>
+    public void Report(int percent)
+    {
+        percent = Math.Clamp(percent, 0, 100);
+        lock (_gate)
+        {
+            if (percent > _percent)
+            {
+                _percent = percent;
+                _version++;
+            }
+        }
+    }
+
+    /// <summary>Sets the current stage, a short text such as "Exporting image 2 of 3".</summary>
+    public void SetStage(string? stage)
+    {
+        if (stage is { Length: > 200 })
+        {
+            stage = stage[..200];
+        }
+
+        lock (_gate)
+        {
+            if (!string.Equals(stage, _stage, StringComparison.Ordinal))
+            {
+                _stage = stage;
+                _version++;
+            }
+        }
+    }
 
     /// <summary>Progress sink usable with wimgapi wrappers.</summary>
     public IProgress<int> Progress => new Imaging.InlineProgress<int>(Report);
+
+    /// <summary>
+    /// Progress sink that maps 0 to 100 onto the range <paramref name="from"/> to
+    /// <paramref name="to"/> of the job, for jobs made of several steps.
+    /// </summary>
+    public IProgress<int> Range(int from, int to) =>
+        new Imaging.InlineProgress<int>(p => Report(from + (Math.Clamp(p, 0, 100) * (to - from) / 100)));
+
+    /// <summary>Returns the current state and a version that changes whenever the state changes.</summary>
+    internal (int Percent, string? Stage, long Version) Snapshot()
+    {
+        lock (_gate)
+        {
+            return (_percent, _stage, _version);
+        }
+    }
 }
 
 /// <summary>
@@ -118,63 +174,90 @@ public sealed class JobRunner(JobService jobs, IOptions<SdsOptions> options, ILo
         {
             await jobs.UpdateAsync(id, j => { j.Status = JobStatus.Running; j.StartedUtc = DateTime.UtcNow; });
 
-            // Throttle progress writes: only persist when the value changes by at least
-            // one percent and not more than once per second.
-            int lastSaved = -1;
-            var lastWrite = DateTime.MinValue;
-            var finished = false;
-            var gate = new object();
-            var context = new JobContext(id, percent =>
-            {
-                lock (gate)
-                {
-                    // Ignore late reports once the job finished so a stale value never
-                    // overwrites the final 100.
-                    if (finished || percent == lastSaved || (DateTime.UtcNow - lastWrite).TotalSeconds < 1)
-                    {
-                        return;
-                    }
+            // Progress is saved by a single loop, at most once a second and only when it
+            // changed. Writes are therefore sequential (a stale value can never land after a
+            // newer one) and the last value reported before a quiet period is still saved.
+            var context = new JobContext(id);
+            using var stopFlushing = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            var flusher = FlushProgressAsync(id, context, stopFlushing.Token);
 
-                    lastSaved = percent;
-                    lastWrite = DateTime.UtcNow;
-                }
-
-                _ = jobs.UpdateAsync(id, j => j.Progress = percent);
-            });
-
+            object? result = null;
+            Exception? failure = null;
             try
             {
                 // Run on the thread pool: wimgapi calls are long and blocking.
-                var result = await Task.Run(() => work(context, stoppingToken), stoppingToken);
-                lock (gate)
-                {
-                    finished = true;
-                }
+                result = await Task.Run(() => work(context, stoppingToken), stoppingToken);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
 
+            // Stop the flush loop before the final write so it cannot overwrite it.
+            await stopFlushing.CancelAsync();
+            await flusher;
+
+            var stage = context.Snapshot().Stage;
+            if (failure is null)
+            {
                 await jobs.UpdateAsync(id, j =>
                 {
                     j.Status = JobStatus.Succeeded;
                     j.Progress = 100;
+                    j.Stage = null;
                     j.ResultJson = JobService.Serialize(result);
                     j.CompletedUtc = DateTime.UtcNow;
                 });
                 logger.LogInformation("Job {JobId} succeeded", id);
             }
-            catch (Exception ex)
+            else
             {
-                lock (gate)
-                {
-                    finished = true;
-                }
-
-                logger.LogError(ex, "Job {JobId} failed", id);
+                // Keep the stage so the error says where the job stopped.
+                logger.LogError(failure, "Job {JobId} failed{Stage}", id, stage is null ? "" : $" while {stage}");
                 await jobs.UpdateAsync(id, j =>
                 {
                     j.Status = JobStatus.Failed;
-                    j.Error = ex.Message;
+                    j.Stage = stage;
+                    j.Error = failure.Message;
                     j.CompletedUtc = DateTime.UtcNow;
                 });
             }
+        }
+    }
+
+    private async Task FlushProgressAsync(Guid id, JobContext context, CancellationToken ct)
+    {
+        long saved = 0;
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                var (percent, stage, version) = context.Snapshot();
+                if (version == saved)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    await jobs.UpdateAsync(id, j =>
+                    {
+                        j.Progress = percent;
+                        j.Stage = stage;
+                        j.ProgressUtc = DateTime.UtcNow;
+                    });
+                    saved = version;
+                }
+                catch (Exception ex)
+                {
+                    // A failed progress write must not fail the job; try again next tick.
+                    logger.LogWarning(ex, "Could not save progress of job {JobId}", id);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
         }
     }
 }

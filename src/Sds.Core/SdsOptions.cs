@@ -96,16 +96,17 @@ public sealed class SdsOptions
 
     /// <summary>
     /// Port of the HTTPS endpoint the server adds by itself when the certificate
-    /// <see cref="HttpsCertificateSubject"/> is installed (see New-SdsCertificate.ps1).
+    /// <see cref="HttpsCertificateThumbprint"/> is installed (see New-SdsCertificate.ps1).
     /// 0 turns it off. Ignored when Kestrel:Endpoints is configured.
     /// </summary>
     public int HttpsPort { get; set; } = 8352;
 
     /// <summary>
-    /// Common name of the certificate used for the automatic HTTPS endpoint, looked up in
-    /// LocalMachine\My, then CurrentUser\My.
+    /// Thumbprint of the certificate used for the automatic HTTPS endpoint, looked up in
+    /// LocalMachine\My, then CurrentUser\My. New-SdsCertificate.ps1 stores it here. Empty uses
+    /// the newest certificate CN=SDS Server HTTPS (created by an older version of the script).
     /// </summary>
-    public string HttpsCertificateSubject { get; set; } = "SDS Server HTTPS";
+    public string? HttpsCertificateThumbprint { get; set; }
 
     /// <summary>
     /// Host name used to build UNC paths returned to clients. Empty uses the machine DNS name.

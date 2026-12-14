@@ -121,8 +121,9 @@ public sealed class ExportCleaner(ShareLayout layout, ILogger<ExportCleaner> log
 }
 
 /// <summary>
-/// Periodic housekeeping: multicast start criteria (every 15 seconds), pending device and
-/// client log retention, and deletion of old staging files (every hour).
+/// Periodic housekeeping: multicast start criteria and resumption of active transmissions
+/// (every 15 seconds), pending device and client log retention, unused multicast payloads and
+/// deletion of old staging files (every hour).
 /// </summary>
 public sealed class MaintenanceService(IServiceProvider services, IOptions<SdsOptions> options, ShareLayout layout, ILogger<MaintenanceService> logger) : BackgroundService
 {
@@ -142,6 +143,7 @@ public sealed class MaintenanceService(IServiceProvider services, IOptions<SdsOp
                     lastHourly = DateTime.UtcNow;
                     await services.GetRequiredService<PendingDeviceService>().CleanupAsync(stoppingToken);
                     await services.GetRequiredService<ClientLogService>().CleanupAsync(stoppingToken);
+                    await services.GetRequiredService<MulticastService>().CleanupPayloadsAsync(stoppingToken);
                     CleanStaging();
                 }
             }

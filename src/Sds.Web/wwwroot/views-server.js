@@ -2,7 +2,7 @@
 // background jobs and client logs.
 
 import {
-  api, query, trackJob, jobResult, jobFileUrl,
+  api, query, trackJob, jobResult, jobFileUrl, jobProgressText,
   h, toast, attempt, fmtDate, badge, table, button, form, field,
   openDialog, confirmDialog, showDialog, jsonBlock,
 } from './lib.js';
@@ -92,6 +92,8 @@ const SETTINGS = [
     { name: 'multicastTransferMode', label: 'Transfer mode', type: 'select', options: ['SingleSession', 'TwoStreams', 'ThreeStreams'] },
     { name: 'multicastSlowClientThresholdKbps', label: 'Slow client threshold (KBps, 0 off)', type: 'number' },
     { name: 'multicastFallbackToUnicast', label: 'Fall back to unicast', type: 'checkbox' },
+    { name: 'multicastMaxRateKbps', label: 'Send rate of the fastest stream (KBps, 0 unlimited)', type: 'number' },
+    { name: 'multicastTimeToLive', label: 'Time to live (1 = local subnet)', type: 'number' },
   ]],
 ];
 
@@ -139,6 +141,13 @@ export const settingsView = {
 // Section 3: multicast
 // ---------------------------------------------------------------------------------------
 
+// Where an active transmission sends, or why it does not.
+const sessionText = (t) => {
+  if (t.lastError) return badge(t.lastError, 'bad');
+  if (t.session) return t.session.streams.map((s) => h('div', {}, `${s.address}:${s.port}${s.rateKBps ? ` at ${s.rateKBps} KBps` : ''}`));
+  return t.state === 'Active' ? 'Preparing' : '';
+};
+
 export const multicastView = {
   id: 'multicast',
   title: 'Multicast',
@@ -147,7 +156,7 @@ export const multicastView = {
     const host = h('div', {});
     root.append(
       h('h1', {}, 'Multicast transmissions'),
-      h('p', { class: 'lead' }, 'Definitions, state and clients only: SDS does not send multicast traffic itself.'),
+      h('p', { class: 'lead' }, 'Transmissions send their image as a standalone WIM to a multicast group, in a loop, while clients need it. The first start of a transmission exports the image, which can take a few minutes.'),
       h('div', { class: 'toolbar' }, button('New transmission', () => create(), 'primary'), button('Refresh', () => load(), '')),
       host);
 
@@ -162,12 +171,13 @@ export const multicastView = {
         { label: 'State', value: (t) => badge(t.state, t.state === 'Active' ? 'ok' : t.state === 'Stopped' ? 'bad' : 'warn') },
         { label: 'Start criteria', value: (t) => [t.startClientThreshold ? `${t.startClientThreshold} clients` : '', t.startTimeUtc ? h('div', {}, fmtDate(t.startTimeUtc)) : null] },
         { label: 'Clients', value: (t) => t.connectedClients },
+        { label: 'Session', value: (t) => sessionText(t) },
         { label: 'Activated', value: (t) => fmtDate(t.activatedUtc) },
       ], list, {
         empty: 'No transmissions.',
         actions: (t) => [
           button('Clients', () => clients(t)),
-          t.state !== 'Active' ? button('Start', () => attempt(() => api('POST', `/api/multicast/${t.id}/start`)).then(load)) : null,
+          t.state !== 'Active' || t.lastError ? button(t.lastError ? 'Retry' : 'Start', () => attempt(() => api('POST', `/api/multicast/${t.id}/start`)).then(load)) : null,
           t.state === 'Active' ? button('Stop', () => attempt(() => api('POST', `/api/multicast/${t.id}/stop`)).then(load)) : null,
           button('Delete', async () => {
             if (await confirmDialog('Delete transmission', `Delete ${t.name}?`)) {
@@ -213,7 +223,8 @@ export const multicastView = {
         { label: 'Computer', value: (c) => c.computerName ?? '' },
         { label: 'Progress', value: (c) => `${c.percentComplete}%` },
         { label: 'Joined', value: (c) => fmtDate(c.joinedUtc) },
-        { label: 'Left', value: (c) => fmtDate(c.leftUtc) },
+        { label: 'Stream', value: (c) => c.stream },
+        { label: 'Left', value: (c) => [fmtDate(c.leftUtc), c.disconnectReason ? h('div', {}, c.disconnectReason) : null] },
       ], rows, {
         empty: 'No clients.',
         actions: (c) => (c.leftUtc ? null : button('Disconnect', async () => {
@@ -253,9 +264,9 @@ export const jobsView = {
       host.replaceChildren(table([
         { label: 'Created', value: (j) => fmtDate(j.createdUtc) },
         { label: 'Type', value: (j) => j.type },
-        { label: 'Description', value: (j) => [j.description ?? '', j.error ? h('div', { class: 'hint' }, j.error) : null] },
+        { label: 'Description', value: (j) => [j.description ?? '', j.stage ? h('div', { class: 'hint' }, j.status === 'Failed' ? `Failed while: ${j.stage}` : j.stage) : null, j.error ? h('div', { class: 'hint' }, j.error) : null] },
         { label: 'Status', value: (j) => badge(j.status, j.status === 'Succeeded' ? 'ok' : j.status === 'Failed' ? 'bad' : 'warn') },
-        { label: 'Progress', value: (j) => h('div', { class: 'progress' }, h('div', { style: `width:${j.progress ?? 0}%` })) },
+        { label: 'Progress', value: (j) => [h('div', { class: 'progress' }, h('div', { style: `width:${j.progress ?? 0}%` })), h('div', { class: 'hint' }, jobProgressText(j))] },
         { label: 'By', value: (j) => j.requestedBy ?? '' },
       ], list, {
         empty: 'No jobs yet.',

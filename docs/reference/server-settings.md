@@ -49,8 +49,10 @@ Source: `src/Sds.Core/Settings/ServerSettings.cs`, validation in `src/Sds.Core/S
 | `multicastTransferMode` | [MulticastTransferMode](enums.md#multicasttransfermode) | `SingleSession` | |
 | `multicastSlowClientThresholdKbps` | int | 0 | Disconnect clients slower than this; 0 disables |
 | `multicastFallbackToUnicast` | bool | true | Disconnected clients continue over unicast |
+| `multicastMaxRateKbps` | int | 12500 | Send rate of the fastest stream in KBps (12500 = 100 Mbit/s); 0 = unlimited |
+| `multicastTimeToLive` | int | 1 | IP TTL of multicast packets, 1 to 255; 1 keeps them on the local subnet, raise it for routed multicast |
 
-These values are stored for the multicast sender; the default sender does not transmit (see [Multicast](../api/multicast.md)).
+The address range must be IPv4 multicast (224.0.0.0/4). Each active transmission takes one address and three ports from the ranges. Settings apply to transmissions that start after the change (see [Multicast](../api/multicast.md)).
 
 ## Example
 
@@ -78,6 +80,8 @@ These values are stored for the multicast sender; the default sender does not tr
   "multicastPortEnd": 65000,
   "multicastTransferMode": "SingleSession",
   "multicastSlowClientThresholdKbps": 0,
-  "multicastFallbackToUnicast": true
+  "multicastFallbackToUnicast": true,
+  "multicastMaxRateKbps": 12500,
+  "multicastTimeToLive": 1
 }
 ```

@@ -154,6 +154,8 @@ Source: `src/Sds.Core/Settings/ServerSettings.cs`.
 
 | Value | Meaning |
 |---|---|
-| `SingleSession` | All clients in one session at the same speed |
-| `TwoStreams` | Slow and fast sessions |
-| `ThreeStreams` | Slow, medium and fast sessions |
+| `SingleSession` | One stream at `multicastMaxRateKbps` |
+| `TwoStreams` | A second stream at a third of that rate |
+| `ThreeStreams` | A third stream at a ninth of that rate |
+
+Clients start on the fastest stream. A client that receives less than the next slower stream sends, measured over 60 seconds, is moved to that stream (its `stream` changes in the progress response).

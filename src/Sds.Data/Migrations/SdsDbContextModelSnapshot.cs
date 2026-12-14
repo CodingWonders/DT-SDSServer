@@ -490,10 +490,16 @@ namespace Sds.Data.Migrations
                     b.Property<int>("Progress")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("ProgressUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("RequestedBy")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ResultJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Stage")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("StartedUtc")
@@ -523,6 +529,9 @@ namespace Sds.Data.Migrations
                     b.Property<string>("ComputerName")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("DisconnectReason")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("IpAddress")
                         .HasColumnType("TEXT");
 
@@ -541,6 +550,15 @@ namespace Sds.Data.Migrations
                     b.Property<int>("PercentComplete")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Stream")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("StreamSinceUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("StreamStartPercent")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("MulticastTransmissionId");
@@ -557,14 +575,44 @@ namespace Sds.Data.Migrations
                     b.Property<DateTime?>("ActivatedUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("BlockSize")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("GroupAddress")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("InstallImageId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("LastError")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("PayloadLength")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PayloadPath")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PayloadSha256")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("Port")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("RateKBps")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("SessionId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("SessionReadyUtc")
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("StartClientThreshold")
@@ -576,6 +624,9 @@ namespace Sds.Data.Migrations
                     b.Property<string>("State")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("StreamCount")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Type")
                         .IsRequired()

@@ -173,8 +173,11 @@ export function query(params) {
 /**
  * Uploads a file to POST /api/uploads as the raw body and returns { uploadId, fileName, size }.
  * XMLHttpRequest is used instead of fetch because it reports upload progress.
+ * onProgress(percent, text) receives the percentage and a ready to show line such as
+ * "Uploading 1.2 GB of 4.5 GB (27%), 38.0 MB/s, about 2 min left".
  */
 export function upload(file, onProgress) {
+  const started = Date.now();
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${API}/api/uploads${query({ fileName: file.name })}`);
@@ -183,7 +186,20 @@ export function upload(file, onProgress) {
     xhr.setRequestHeader('X-SDS-Request', '1');
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) {
-        onProgress(Math.round((e.loaded / e.total) * 100));
+        const percent = Math.round((e.loaded / e.total) * 100);
+        const seconds = (Date.now() - started) / 1000;
+        const rate = seconds > 0 ? e.loaded / seconds : 0;
+        let text = `Uploading ${fmtBytes(e.loaded)} of ${fmtBytes(e.total)} (${percent}%)`;
+        if (seconds >= 2 && rate > 0) {
+          text += `, ${fmtBytes(rate)}/s`;
+          if (e.loaded < e.total) {
+            text += `, about ${fmtDuration((e.total - e.loaded) / rate)} left`;
+          }
+        }
+        if (e.loaded >= e.total) {
+          text = `Uploaded ${fmtBytes(e.total)}, waiting for the server...`;
+        }
+        onProgress(percent, text);
       }
     };
     xhr.onload = () => {
@@ -217,6 +233,36 @@ export function jobResult(job) {
 const trackedJobs = new Set();
 
 /**
+ * Estimates the seconds left for a running job from the rate since it started, measured at
+ * the time its progress was last saved. Null until there is enough data to be meaningful.
+ */
+export function jobEta(job) {
+  const p = job.progress ?? 0;
+  if (job.status !== 'Running' || !job.startedUtc || p < 2 || p >= 100) return null;
+  const start = Date.parse(job.startedUtc);
+  const at = Date.parse(job.progressUtc || '') || Date.now();
+  const elapsed = (at - start) / 1000;
+  if (!(elapsed >= 10)) return null;
+  const left = (elapsed * (100 - p)) / p - (Date.now() - at) / 1000;
+  return Math.max(left, 0);
+}
+
+/** One line describing a job's progress: "42% · 3 min elapsed · about 4 min left". */
+export function jobProgressText(job) {
+  if (job.status === 'Queued') return 'Waiting for a free worker';
+  if (job.status !== 'Running') {
+    const end = Date.parse(job.completedUtc || '');
+    const start = Date.parse(job.startedUtc || '');
+    return end && start ? `${job.status} in ${fmtDuration((end - start) / 1000)}` : job.status;
+  }
+  const parts = [`${job.progress ?? 0}%`];
+  if (job.startedUtc) parts.push(`${fmtDuration((Date.now() - Date.parse(job.startedUtc)) / 1000)} elapsed`);
+  const eta = jobEta(job);
+  if (eta !== null) parts.push(eta < 5 ? 'almost done' : `about ${fmtDuration(eta)} left`);
+  return parts.join(' · ');
+}
+
+/**
  * Shows a job in the tray and polls it until it finishes. onDone(job) runs once, for both
  * success and failure, so views can refresh their tables.
  */
@@ -228,9 +274,13 @@ export function trackJob(job, { onDone } = {}) {
 
   const bar = h('div', { style: 'width:0%' });
   const state = h('span', {}, job.status);
+  const stage = h('div', { class: 'stage' });
+  const detail = h('div', { class: 'hint' });
   const card = h('div', { class: 'job-card' },
     h('div', { class: 't' }, h('span', { title: job.description || job.type }, job.description || job.type), state),
-    h('div', { class: 'progress' }, bar));
+    stage,
+    h('div', { class: 'progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100 }, bar),
+    detail);
   document.getElementById('jobTray').append(card);
 
   const poll = async () => {
@@ -244,7 +294,10 @@ export function trackJob(job, { onDone } = {}) {
     }
 
     bar.style.width = `${current.progress ?? 0}%`;
+    bar.parentElement.setAttribute('aria-valuenow', current.progress ?? 0);
     state.textContent = current.status === 'Running' ? `${current.progress ?? 0}%` : current.status;
+    stage.textContent = current.stage || '';
+    detail.textContent = jobProgressText(current);
 
     if (current.status === 'Succeeded' || current.status === 'Failed') {
       trackedJobs.delete(job.id);
@@ -253,6 +306,7 @@ export function trackJob(job, { onDone } = {}) {
         setTimeout(() => card.remove(), 4000);
       } else {
         toast(`${current.description || current.type} failed:\n${current.error || 'unknown error'}`, 'error', 15000);
+        detail.textContent = current.stage ? `Failed while: ${current.stage}` : '';
         card.append(h('div', { class: 'hint' }, current.error || ''), h('button', { class: 'small', onclick: () => card.remove() }, 'Dismiss'));
       }
       onDone?.(current);
@@ -336,6 +390,15 @@ export function fmtBytes(n) {
     i++;
   }
   return `${v.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+/** Formats a number of seconds as "45 s", "3 min" or "1 h 20 min". */
+export function fmtDuration(seconds) {
+  const s = Math.max(0, Math.round(Number(seconds) || 0));
+  if (s < 60) return `${s} s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
 /** Formats an ISO date in local time. */

@@ -190,6 +190,9 @@ pre.out { background: var(--code-bg); border: 1px solid var(--border); border-ra
 .job-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; box-shadow: var(--shadow); font-size: 12.5px; }
 .job-card .t { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .job-card .t span:first-child { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-card .stage { margin-bottom: 4px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-card .stage:empty { display: none; }
+.job-card .progress + .hint { margin-top: 4px; }
 
 /* Toasts */
 .toasts { position: fixed; top: 60px; right: 16px; z-index: 9; display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100vw - 32px)); }

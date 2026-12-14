@@ -51,7 +51,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ComputerService>();
         services.AddSingleton<ClientAuthorizationService>();
         services.AddSingleton<PendingDeviceService>();
-        services.AddSingleton<IMulticastSender, NullMulticastSender>();
+        services.AddSingleton<IMulticastSender, UdpMulticastSender>();
         services.AddSingleton<MulticastService>();
         services.AddSingleton<ClientLogService>();
         services.AddSingleton<Reconciler>();

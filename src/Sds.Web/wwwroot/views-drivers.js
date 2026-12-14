@@ -90,7 +90,7 @@ export const driversView = {
           const v = f.values();
           let uploadId = null;
           if (v.file) {
-            const up = await upload(v.file, (p) => { status.textContent = `Uploading ${p}%`; });
+            const up = await upload(v.file, (_, text) => { status.textContent = text; });
             uploadId = up.uploadId;
           } else if (!v.sourcePath) {
             throw new Error('Enter a server path or choose a ZIP file.');

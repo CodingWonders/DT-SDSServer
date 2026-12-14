@@ -209,4 +209,20 @@ Reports progress, or leaves the transmission. **User**. No body.
 | `percent` | query, int | Progress 0 to 100 (clamped) |
 | `leave` | query, bool | True to leave the transmission |
 
-Response `204`. `404` when the client is not in that transmission.
+Response `200`: [MulticastClientDto](../reference/models.md#multicastclientdto). Listen to the stream in its `stream` field; it changes when the server moves a slow client to a slower stream. `404` when the client is not in that transmission; `409` when the server or an administrator disconnected the client (the message gives the reason): stop listening and, if the session's `fallbackToUnicast` is true, get the image from the share.
+
+## GET /api/client/multicast/{id}
+
+Returns the transmission. **User**. Response `200`: [MulticastDto](../reference/models.md#multicastdto); poll it after joining until `session` is set. `404`.
+
+## POST /api/client/multicast/{id}/clients/{clientId}/nack
+
+Asks for blocks again. **User**. Request body: [MulticastNackRequest](../reference/models.md#multicastnackrequest).
+
+```json
+{ "ranges": [ { "first": 120, "count": 4 }, { "first": 980, "count": 1 } ] }
+```
+
+The blocks are sent on the client's stream ahead of the loop. Response `202`. `400` when a range is outside `0` to `totalBlocks`, or more than 100000 blocks are asked for; `404`; `409` when the client is disconnected, the transmission is not sending, or the repair queue is full (retry later).
+
+See [receiving a transmission](multicast.md#receiving-a-transmission) for the whole flow.

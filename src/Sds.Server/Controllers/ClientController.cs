@@ -20,7 +20,7 @@ namespace Sds.Server.Controllers;
 ///   <item><description>While Pending, GET requests/{id} every PollIntervalSeconds.</description></item>
 ///   <item><description>GET unattend/{arch} (anonymous) for the WDS client unattend.</description></item>
 ///   <item><description>With user credentials: GET images, POST name, POST drivers/query.</description></item>
-///   <item><description>Apply the image from the UNC paths (metadata WIM + Res.RWM reference).</description></item>
+///   <item><description>Apply the image from the UNC paths (metadata WIM + Res.RWM reference), or receive it by multicast.</description></item>
 ///   <item><description>POST logs along the way (anonymous).</description></item>
 /// </list>
 /// </remarks>
@@ -104,12 +104,23 @@ public sealed class ClientController(
     [Authorize]
     public Task<MulticastDto> Join(int imageId, MulticastJoinRequest request, CancellationToken ct) => multicast.JoinAsync(imageId, request, Ip, ct);
 
-    /// <summary>Reports multicast progress, or leaves the transmission.</summary>
+    /// <summary>Returns a transmission, with its session once the server is sending.</summary>
+    [HttpGet("multicast/{id:int}")]
+    [Authorize]
+    public Task<MulticastDto> GetMulticast(int id, CancellationToken ct) => multicast.GetAsync(id, ct);
+
+    /// <summary>Reports multicast progress, or leaves the transmission. Returns the client and its stream.</summary>
     [HttpPost("multicast/{id:int}/clients/{clientId:int}")]
     [Authorize]
-    public async Task<IActionResult> Progress(int id, int clientId, [FromQuery] int percent, [FromQuery] bool leave, CancellationToken ct)
+    public Task<MulticastClientDto> Progress(int id, int clientId, [FromQuery] int percent, [FromQuery] bool leave, CancellationToken ct) =>
+        multicast.ReportAsync(id, clientId, percent, leave, ct);
+
+    /// <summary>Asks the server to send missed blocks again.</summary>
+    [HttpPost("multicast/{id:int}/clients/{clientId:int}/nack")]
+    [Authorize]
+    public async Task<IActionResult> Nack(int id, int clientId, MulticastNackRequest request, CancellationToken ct)
     {
-        await multicast.ReportAsync(id, clientId, percent, leave, ct);
-        return NoContent();
+        await multicast.NackAsync(id, clientId, request, ct);
+        return Accepted();
     }
 }

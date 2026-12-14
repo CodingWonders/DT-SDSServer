@@ -74,6 +74,26 @@ public sealed class SettingsService(IDbContextFactory<SdsDbContext> dbFactory)
             throw new SdsValidationException("The multicast address range is invalid.");
         }
 
+        if (!Multicast.MulticastAllocator.TryParseRange(s.MulticastAddressStart, s.MulticastAddressEnd, out _, out _))
+        {
+            throw new SdsValidationException("The multicast address range must be IPv4 multicast addresses (224.0.0.0 to 239.255.255.255), first before last.");
+        }
+
+        if (s.MulticastMaxRateKbps < 0)
+        {
+            throw new SdsValidationException("MulticastMaxRateKbps cannot be negative.");
+        }
+
+        if (s.MulticastSlowClientThresholdKbps < 0)
+        {
+            throw new SdsValidationException("MulticastSlowClientThresholdKbps cannot be negative.");
+        }
+
+        if (s.MulticastTimeToLive is < 1 or > 255)
+        {
+            throw new SdsValidationException("MulticastTimeToLive must be between 1 and 255.");
+        }
+
         // Validate the naming policy by expanding it once with sample values.
         Computers.NamingPolicy.Validate(s.NamingPolicy);
 

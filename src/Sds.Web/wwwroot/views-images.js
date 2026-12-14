@@ -96,7 +96,7 @@ function sourcePicker() {
     if (chosen) {
       if (uploadedFile !== chosen) {
         status.textContent = 'Uploading...';
-        uploaded = await upload(chosen, (p) => { status.textContent = `Uploading ${p}%`; });
+        uploaded = await upload(chosen, (_, text) => { status.textContent = text; });
         uploadedFile = chosen;
         status.textContent = `Uploaded ${chosen.name} (${fmtBytes(uploaded.size)})`;
       }
