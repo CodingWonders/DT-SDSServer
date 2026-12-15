@@ -1,6 +1,7 @@
 using Sds.Core;
 using Sds.Core.Computers;
 using Sds.Core.Drivers;
+using Sds.Core.Images;
 using Sds.Core.Storage;
 using Sds.Core.Util;
 using Sds.Data.Entities;
@@ -273,6 +274,29 @@ public class MiscTests
     {
         var filter = new DriverGroupFilter { Type = type, Policy = policy, Values = ["Dell Inc."] };
         Assert.Equal(expected, DriverGroupService.FilterMatches(filter, value, null));
+    }
+
+    [Theory]
+    [InlineData(DriverFilterPolicy.Include, "lenovo", true)]
+    [InlineData(DriverFilterPolicy.Include, "Dell Inc.", false)]
+    [InlineData(DriverFilterPolicy.Include, null, false)]
+    [InlineData(DriverFilterPolicy.Exclude, "LENOVO ", false)]
+    [InlineData(DriverFilterPolicy.Exclude, null, true)]
+    public void Image_filter_include_exclude(DriverFilterPolicy policy, string? manufacturer, bool expected)
+    {
+        var filter = new InstallImageFilter { Type = ImageFilterType.Manufacturer, Policy = policy, Values = ["Lenovo"] };
+        Assert.Equal(expected, ImageService.FilterMatches(filter, new ClientHardwareInfo { Manufacturer = manufacturer }, null));
+    }
+
+    [Fact]
+    public void Image_uuid_filter_compares_guids()
+    {
+        var id = Guid.NewGuid();
+        var filter = ImageService.NormalizeFilters([new ImageFilterDto(ImageFilterType.Uuid, DriverFilterPolicy.Include, [id.ToString("B").ToUpperInvariant()])]).Single();
+        Assert.Equal(id.ToString("D"), Assert.Single(filter.Values));
+        Assert.True(ImageService.FilterMatches(filter, new ClientHardwareInfo(), id));
+        Assert.False(ImageService.FilterMatches(filter, new ClientHardwareInfo(), Guid.NewGuid()));
+        Assert.Throws<SdsValidationException>(() => ImageService.NormalizeFilters([new ImageFilterDto(ImageFilterType.Uuid, DriverFilterPolicy.Include, ["x"])]));
     }
 
     [Fact]

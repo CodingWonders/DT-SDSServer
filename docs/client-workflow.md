@@ -19,7 +19,7 @@ Client                                          SDS server
   |------------------------------------------------->|  WDS client unattend XML
   |                                                  |
   |  -- user signs in (Windows credentials) --       |
-  |  GET  /api/client/images?architecture=           |  filtered by image file ACL
+  |  GET  /api/client/images?architecture=&model=... |  filtered by image filters and file ACL
   |  POST /api/client/name        (if no name)       |  naming policy
   |  POST /api/client/drivers/query                  |  driver group evaluation
   |------------------------------------------------->|
@@ -88,7 +88,7 @@ Returns the device specific client unattend of the known computer when the MAC o
 
 These calls need the deploying user's Windows credentials.
 
-- `GET /api/client/images?architecture=amd64` returns the enabled, ready images of that architecture that the user can read (image file ACL), sorted by priority then name. Add `&group=` to honour `configuration.imageGroup`.
+- `GET /api/client/images?architecture=amd64&manufacturer=...&model=...&chassisType=...&biosVendor=...&biosVersion=...&uuid=...` returns the enabled, ready images of that architecture whose [image filters](api/images.md#image-filters) match the client's SMBIOS data and that the user can read (image file ACL), sorted by priority then name. Add `&group=` to honour `configuration.imageGroup`.
 - `POST /api/client/name` generates a name with the [naming policy](reference/naming-policy.md) when the decision had none. The name is checked against SDS (and AD when enabled) for uniqueness.
 - `POST /api/client/drivers/query` with the hardware ids of every device, the SMBIOS values and the chosen `installImageId` returns the driver packages to inject, boot critical packages first. See [driver groups](api/driver-groups.md#evaluation).
 

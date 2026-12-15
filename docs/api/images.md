@@ -170,3 +170,30 @@ Returns the NTFS permissions of the metadata WIM (the WDS image user filter). **
 Replaces the NTFS permissions of the metadata WIM. **Admin**. Users who cannot read the file do not see the image in [`GET /api/client/images`](client.md#get-apiclientimages).
 
 Request body and response: [AclDto](../reference/models.md#acldto). See the example in [image groups](image-groups.md#put-apiimage-groupsnameacl).
+
+## Image filters
+
+Image filters decide which clients see an image, from the SMBIOS data the client reports (WDS install image filters, which WDS keeps in `RemoteInstall\Stores\Metadata\WDSMD.mdb`). They work like [driver group filters](driver-groups.md):
+
+1. An image without filters is offered to every client.
+2. Otherwise **all** of its filters must be satisfied.
+3. With policy `Include` the client value must equal one of the values (WDS "at least one of"); with `Exclude` it must equal none. Comparison is case insensitive; `Uuid` compares GUIDs.
+4. A client that does not report a value fails an `Include` filter and passes an `Exclude` filter.
+
+Filters apply on top of the user filter (file ACL): a client sees an image only when both allow it. Copying or moving an image keeps its filters.
+
+## GET /api/images/{id}/filters
+
+Returns the image filters. **Reader**. Response `200`: [ImageFilterDto](../reference/models.md#imagefilterdto)[].
+
+## PUT /api/images/{id}/filters
+
+Replaces the image filters; an empty array removes them. **Admin**.
+
+Request body and response: [ImageFilterDto](../reference/models.md#imagefilterdto)[]. Errors: `400` when a filter has no values or a `Uuid` value is not a GUID. `404`.
+
+```powershell
+$filters = ConvertTo-Json -AsArray @(@{ type = 'Manufacturer'; policy = 'Include'; values = @('Lenovo') })
+Invoke-RestMethod "$api/images/12/filters" -Method Put -UseDefaultCredentials `
+  -ContentType 'application/json' -Body $filters
+```

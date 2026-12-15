@@ -83,8 +83,11 @@ Images the caller may install. **User** (the deploying user's Windows credential
 |---|---|---|
 | `architecture` | query | Optional. Only images of this architecture |
 | `group` | query | Optional. Only images of this group (use `configuration.imageGroup`) |
+| `manufacturer`, `model`, `chassisType`, `biosVendor`, `biosVersion`, `uuid` | query | Optional. The client's SMBIOS data, evaluated against the [image filters](images.md#image-filters) |
 
-Only images that are enabled, `Ready`, and readable by the caller according to the metadata WIM's NTFS permissions (the WDS user filter) are returned, sorted by priority then name.
+Only images that are enabled, `Ready`, whose image filters are satisfied by the reported SMBIOS data, and readable by the caller according to the metadata WIM's NTFS permissions (the WDS user filter) are returned, sorted by priority then name. Clients should always send their SMBIOS data: an image with an `Include` filter is hidden from a client that does not report the value.
+
+`400` when `uuid` is not a GUID.
 
 Response `200`: array of [ClientImageDto](../reference/models.md#clientimagedto).
 

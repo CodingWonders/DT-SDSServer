@@ -57,7 +57,35 @@ public enum DriverFilterType
     OsLanguage,
 }
 
-/// <summary>Filter policy: the client must match one of the values, or none of them.</summary>
+/// <summary>
+/// Filter types available on an install image. WDS image filters look at the SMBIOS data of
+/// the client; Model is an SDS addition, as for driver groups.
+/// </summary>
+public enum ImageFilterType
+{
+    /// <summary>Computer manufacturer (SMBIOS).</summary>
+    Manufacturer,
+
+    /// <summary>Computer model (SMBIOS).</summary>
+    Model,
+
+    /// <summary>Chassis type (SMBIOS), for example Desktop or Laptop.</summary>
+    ChassisType,
+
+    /// <summary>BIOS vendor.</summary>
+    BiosVendor,
+
+    /// <summary>BIOS version.</summary>
+    BiosVersion,
+
+    /// <summary>SMBIOS UUID of the client (compared as a GUID).</summary>
+    Uuid,
+}
+
+/// <summary>
+/// Filter policy, shared by driver group filters and install image filters: the client must
+/// match one of the values, or none of them.
+/// </summary>
 public enum DriverFilterPolicy
 {
     /// <summary>The group applies only when the client value is in the list.</summary>

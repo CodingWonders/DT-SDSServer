@@ -3,7 +3,7 @@
 import {
   api, seg, query, upload, trackJob, jobResult,
   h, toast, attempt, fmtBytes, fmtDate, badge, table, button, form, field,
-  openDialog, confirmDialog, showDialog,
+  openDialog, confirmDialog, showDialog, filterEditor, filterSummary,
 } from './lib.js';
 
 const ARCHITECTURES = ['x86', 'amd64', 'arm64'];
@@ -161,26 +161,6 @@ export const driversView = {
 // Section 2: driver groups
 // ---------------------------------------------------------------------------------------
 
-/** Filter editor rows: type, include/exclude and comma separated values. */
-function filterEditor(filters) {
-  const host = h('div', {});
-  const addRow = (f = { type: 'Manufacturer', policy: 'Include', values: [] }) => {
-    const type = h('select', {}, FILTER_TYPES.map((t) => h('option', { value: t }, t)));
-    type.value = f.type;
-    const policy = h('select', {}, h('option', { value: 'Include' }, 'Include'), h('option', { value: 'Exclude' }, 'Exclude'));
-    policy.value = f.policy;
-    const values = h('input', { type: 'text', value: (f.values || []).join(', '), placeholder: 'values, comma separated' });
-    const row = h('div', { class: 'filter-row' }, type, policy, values, button('Remove', () => row.remove()));
-    row.read = () => ({ type: type.value, policy: policy.value, values: list(values.value) ?? [] });
-    host.append(row);
-  };
-  (filters || []).forEach(addRow);
-  return {
-    el: h('div', { class: 'wide' }, h('div', { class: 'hint' }, 'Filters (all must match for the group to apply)'), host, button('Add filter', () => addRow())),
-    read: () => [...host.children].map((r) => r.read()),
-  };
-}
-
 export const driverGroupsView = {
   id: 'driver-groups',
   title: 'Driver groups',
@@ -200,7 +180,7 @@ export const driverGroupsView = {
         { label: 'Name', value: (g) => [g.name, g.description ? h('div', { class: 'hint' }, g.description) : null] },
         { label: 'Enabled', value: (g) => (g.enabled ? badge('Enabled', 'ok') : badge('Disabled', 'warn')) },
         { label: 'Applicability', value: (g) => g.applicability },
-        { label: 'Filters', value: (g) => (g.filters.length ? g.filters.map((f) => h('div', {}, `${f.type} ${f.policy}: ${f.values.join(', ')}`)) : 'none') },
+        { label: 'Filters', value: (g) => filterSummary(g.filters) },
         { label: 'Packages', value: (g) => g.packageCount },
         { label: 'Created', value: (g) => fmtDate(g.createdUtc) },
       ], groups, {
@@ -220,7 +200,7 @@ export const driverGroupsView = {
         { name: 'applicability', label: 'Applicability', type: 'select', options: ['Matching', 'All'], value: g?.applicability ?? 'Matching' },
         { name: 'enabled', label: 'Enabled', type: 'checkbox', value: g?.enabled ?? true },
       ]);
-      const filters = filterEditor(g?.filters);
+      const filters = filterEditor(g?.filters, FILTER_TYPES, 'Filters (all must match for the group to apply)');
       openDialog({
         title: g ? `Edit ${g.name}` : 'New driver group', okText: 'Save', wide: true,
         body: h('div', { class: 'form-grid' }, f.el, filters.el),

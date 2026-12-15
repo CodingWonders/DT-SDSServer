@@ -3,8 +3,11 @@
 import {
   api, apiOptional, seg, query, upload, trackJob, jobResult, jobFileUrl,
   h, toast, attempt, fmtBytes, fmtDate, badge, table, button, form, field,
-  openDialog, confirmDialog, showDialog,
+  openDialog, confirmDialog, showDialog, filterEditor,
 } from './lib.js';
+
+/** Install image filter types (WDS image filters on the client SMBIOS data). */
+const IMAGE_FILTER_TYPES = ['Manufacturer', 'Model', 'ChassisType', 'BiosVendor', 'BiosVersion', 'Uuid'];
 
 // ---------------------------------------------------------------------------------------
 // Section 1: NTFS permission editor (group folders and image files, the WDS user filter)
@@ -53,6 +56,25 @@ export async function aclDialog(title, path) {
       const entries = [...rowsHost.children].map((r) => r.read()).filter((e) => e.identity);
       await api('PUT', path, { body: { inheritFromParent: inherit.get(), entries } });
       toast('Permissions saved', 'ok');
+    },
+  });
+}
+
+/**
+ * Opens the image filter editor (WDS install image filters). A client sees the image only
+ * when its SMBIOS data satisfies every filter; saving an empty list removes them.
+ */
+async function imageFiltersDialog(image) {
+  const filters = await api('GET', `/api/images/${image.id}/filters`);
+  const editor = filterEditor(filters, IMAGE_FILTER_TYPES, 'Filters (all must match for a client to see the image)');
+  return openDialog({
+    title: `Filters of ${image.name}`, wide: true, okText: 'Save',
+    body: h('div', { class: 'form-grid' },
+      h('p', { class: 'lead wide' }, 'Clients report their SMBIOS data when they list images; images whose filters do not match are hidden. Values are not case sensitive.'),
+      editor.el),
+    onOk: async () => {
+      await api('PUT', `/api/images/${image.id}/filters`, { body: editor.read() });
+      toast('Filters saved', 'ok');
     },
   });
 }
@@ -255,7 +277,8 @@ export const imagesView = {
         { label: 'State', value: (i) => [
           i.enabled ? badge('Enabled', 'ok') : badge('Disabled', 'warn'), ' ',
           badge(i.status, i.status === 'Ready' ? '' : 'bad'),
-          i.hasUnattend ? [' ', badge('Unattend')] : null] },
+          i.hasUnattend ? [' ', badge('Unattend')] : null,
+          i.filters?.length ? [' ', badge(`${i.filters.length} filter${i.filters.length > 1 ? 's' : ''}`)] : null] },
       ], images, {
         empty: 'No images. Use "Add images" to import a WIM.',
         actions: (i) => [
@@ -268,6 +291,7 @@ export const imagesView = {
           button('Replace', () => replaceImage(i)),
           button('Unattend', () => attempt(() => unattendDialog(`Unattend of ${i.name}`, `/api/images/${i.id}/unattend`)).then(load)),
           button('Permissions', () => attempt(() => aclDialog(`Permissions of ${i.fileName}`, `/api/images/${i.id}/acl`))),
+          button('Filters', () => attempt(() => imageFiltersDialog(i)).then(load)),
           button('Delete', () => deleteImage(i)),
         ],
       }));

@@ -84,6 +84,8 @@ Role: **Admin** = `SdsAdmin` policy, **Reader** = `SdsReader` policy, **User** =
 | DELETE | `/api/images/{id}/unattend` | Admin | Remove image unattend |
 | GET | `/api/images/{id}/acl` | Reader | Image file permissions (user filter) |
 | PUT | `/api/images/{id}/acl` | Admin | Replace image file permissions |
+| GET | `/api/images/{id}/filters` | Reader | Image filters (SMBIOS) |
+| PUT | `/api/images/{id}/filters` | Admin | Replace image filters |
 | POST | `/api/uploads?fileName=` | Admin | Upload a file |
 | DELETE | `/api/uploads/{id}` | Admin | Delete an upload |
 | GET | `/api/jobs` | Reader | List recent jobs |

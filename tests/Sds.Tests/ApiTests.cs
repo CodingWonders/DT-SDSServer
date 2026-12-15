@@ -200,6 +200,15 @@ public class ApiTests : IClassFixture<SdsFactory>, IClassFixture<TestWim>
         Assert.Equal(HttpStatusCode.NoContent, (await client.SendAsync(put)).StatusCode);
         Assert.True(File.Exists(Path.Combine(groupDir, "install-(2)", "Unattend", "ImageUnattend.xml")));
 
+        // Image filters (WDS install image filters): only Lenovo clients see the image.
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/images/{id}/filters", new[] { new { type = "Uuid", policy = "Include", values = new[] { "not-a-guid" } } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/images/{id}/filters", new[] { new { type = "Model", policy = "Include", values = Array.Empty<string>() } })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client("user").PutAsJsonAsync($"/api/images/{id}/filters", Array.Empty<object>())).StatusCode);
+        var filters = (await ReadAsync(await client.PutAsJsonAsync($"/api/images/{id}/filters", new[] { new { type = "Manufacturer", policy = "Include", values = new[] { " Lenovo ", "lenovo" } } }))).AsArray();
+        var filter = Assert.Single(filters)!;
+        Assert.Equal(["Lenovo"], filter["values"]!.AsArray().Select(v => v!.GetValue<string>()).ToArray());
+        Assert.Single((await ReadAsync(await client.GetAsync($"/api/images/{id}/filters"))).AsArray());
+
         // Export to staging and download the standalone WIM.
         var export = await WaitForJobAsync(client, await ReadAsync(await client.PostAsJsonAsync($"/api/images/{id}/export", new { })));
         var download = await client.GetAsync($"/api/jobs/{export["id"]}/file");
@@ -211,17 +220,27 @@ public class ApiTests : IClassFixture<SdsFactory>, IClassFixture<TestWim>
         var movedImage = JsonNode.Parse(moved["resultJson"]!.GetValue<string>())!;
         Assert.Equal("Renamed Two", movedImage["name"]!.GetValue<string>());
         Assert.True(movedImage["hasUnattend"]!.GetValue<bool>());
+        Assert.Equal("Manufacturer", Assert.Single(movedImage["filters"]!.AsArray())!["type"]!.GetValue<string>());
+        var movedId = movedImage["id"]!.GetValue<int>();
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/images/{id}")).StatusCode);
 
         // Client view: anonymous image listing is refused, authenticated users see enabled images.
         Assert.Equal(HttpStatusCode.Unauthorized, (await Client(null).GetAsync("/api/client/images")).StatusCode);
 
         // The client list carries the fields WDS based scripts select on (file name, group, priority).
-        var clientImages = (await ReadAsync(await client.GetAsync($"/api/client/images?group={other}"))).AsArray();
+        // The image filter hides it from clients that are not Lenovo or do not say.
+        Assert.Empty((await ReadAsync(await client.GetAsync($"/api/client/images?group={other}"))).AsArray());
+        Assert.Empty((await ReadAsync(await client.GetAsync($"/api/client/images?group={other}&manufacturer=Dell%20Inc."))).AsArray());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"/api/client/images?group={other}&uuid=nope")).StatusCode);
+        var clientImages = (await ReadAsync(await client.GetAsync($"/api/client/images?group={other}&manufacturer=LENOVO"))).AsArray();
         var clientMoved = Assert.Single(clientImages)!;
         Assert.Equal("install-(2).wim", clientMoved["fileName"]!.GetValue<string>());
         Assert.Equal(other, clientMoved["group"]!.GetValue<string>());
         Assert.Equal(10, clientMoved["priority"]!.GetValue<int>());
+
+        // Removing the filters offers the image to every client again.
+        Assert.Empty((await ReadAsync(await client.PutAsJsonAsync($"/api/images/{movedId}/filters", Array.Empty<object>()))).AsArray());
+        Assert.Single((await ReadAsync(await client.GetAsync($"/api/client/images?group={other}"))).AsArray());
 
         // Deleting the group with images requires force.
         Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync($"/api/image-groups/{group}")).StatusCode);

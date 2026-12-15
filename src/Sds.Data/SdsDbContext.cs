@@ -24,6 +24,9 @@ public class SdsDbContext(DbContextOptions<SdsDbContext> options) : DbContext(op
     /// <summary>Install images.</summary>
     public DbSet<InstallImage> Images => Set<InstallImage>();
 
+    /// <summary>Install image filters.</summary>
+    public DbSet<InstallImageFilter> ImageFilters => Set<InstallImageFilter>();
+
     /// <summary>Driver packages.</summary>
     public DbSet<DriverPackage> DriverPackages => Set<DriverPackage>();
 
@@ -83,7 +86,11 @@ public class SdsDbContext(DbContextOptions<SdsDbContext> options) : DbContext(op
             e.Property(x => x.FileName).UseCollation("NOCASE").HasMaxLength(255);
             e.HasIndex(x => new { x.ImageGroupId, x.FileName }).IsUnique();
             e.Property(x => x.Languages).HasConversion(JsonListConverter(), JsonListComparer());
+            e.HasMany(x => x.Filters).WithOne().HasForeignKey(x => x.InstallImageId).OnDelete(DeleteBehavior.Cascade);
         });
+
+        b.Entity<InstallImageFilter>(e =>
+            e.Property(x => x.Values).HasConversion(JsonListConverter(), JsonListComparer()));
 
         b.Entity<DriverPackage>(e =>
         {

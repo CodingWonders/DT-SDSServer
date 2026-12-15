@@ -51,7 +51,22 @@ Source: `src/Sds.Core/Security/FileAclService.cs`.
 | `OsEdition` | OS edition (`EditionId`) |
 | `OsLanguage` | OS language |
 
+## ImageFilterType
+
+Install image filter types. The client reports these values in the query string of [`GET /api/client/images`](../api/client.md#get-apiclientimages).
+
+| Value | Query parameter | Client value compared |
+|---|---|---|
+| `Manufacturer` | `manufacturer` | SMBIOS manufacturer |
+| `Model` | `model` | SMBIOS model (SDS addition) |
+| `ChassisType` | `chassisType` | Chassis type, for example `Desktop`, `Laptop` |
+| `BiosVendor` | `biosVendor` | BIOS vendor |
+| `BiosVersion` | `biosVersion` | BIOS version |
+| `Uuid` | `uuid` | SMBIOS UUID, compared as a GUID |
+
 ## DriverFilterPolicy
+
+Used by driver group filters and install image filters.
 
 | Value | Meaning |
 |---|---|

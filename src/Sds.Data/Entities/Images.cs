@@ -120,4 +120,32 @@ public class InstallImage
 
     /// <summary>Last change time (UTC).</summary>
     public DateTime ModifiedUtc { get; set; } = DateTime.UtcNow;
+
+    /// <summary>
+    /// Image filters (WDS install image filters); all of them must be satisfied for a client
+    /// to see the image. An image without filters is offered to every client.
+    /// </summary>
+    public List<InstallImageFilter> Filters { get; set; } = [];
+}
+
+/// <summary>
+/// One filter of an install image. WDS keeps these in WDSMD.mdb as
+/// WDS.Filter.Image.SMBIOS.* rules; SDS keeps them in its own database.
+/// </summary>
+public class InstallImageFilter
+{
+    /// <summary>Primary key.</summary>
+    public int Id { get; set; }
+
+    /// <summary>Owning image.</summary>
+    public int InstallImageId { get; set; }
+
+    /// <summary>What the filter looks at.</summary>
+    public ImageFilterType Type { get; set; }
+
+    /// <summary>Include (WDS "at least one of") or exclude.</summary>
+    public DriverFilterPolicy Policy { get; set; }
+
+    /// <summary>Values to compare with (case insensitive).</summary>
+    public List<string> Values { get; set; } = [];
 }

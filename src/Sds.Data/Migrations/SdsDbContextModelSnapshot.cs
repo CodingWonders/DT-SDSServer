@@ -469,6 +469,34 @@ namespace Sds.Data.Migrations
                     b.ToTable("Images");
                 });
 
+            modelBuilder.Entity("Sds.Data.Entities.InstallImageFilter", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("InstallImageId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Policy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Values")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstallImageId");
+
+                    b.ToTable("ImageFilters");
+                });
+
             modelBuilder.Entity("Sds.Data.Entities.Job", b =>
                 {
                     b.Property<Guid>("Id")
@@ -757,6 +785,15 @@ namespace Sds.Data.Migrations
                     b.Navigation("ImageGroup");
                 });
 
+            modelBuilder.Entity("Sds.Data.Entities.InstallImageFilter", b =>
+                {
+                    b.HasOne("Sds.Data.Entities.InstallImage", null)
+                        .WithMany("Filters")
+                        .HasForeignKey("InstallImageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Sds.Data.Entities.MulticastClient", b =>
                 {
                     b.HasOne("Sds.Data.Entities.MulticastTransmission", null)
@@ -790,6 +827,11 @@ namespace Sds.Data.Migrations
             modelBuilder.Entity("Sds.Data.Entities.ImageGroup", b =>
                 {
                     b.Navigation("Images");
+                });
+
+            modelBuilder.Entity("Sds.Data.Entities.InstallImage", b =>
+                {
+                    b.Navigation("Filters");
                 });
 
             modelBuilder.Entity("Sds.Data.Entities.MulticastTransmission", b =>

@@ -17,7 +17,7 @@ namespace Sds.Core.Maintenance;
 /// Runs once at startup, before the web server accepts requests: bootstrap of the share,
 /// database migration, cleanup of interrupted jobs and a reconciliation pass.
 /// </summary>
-public sealed class StartupService(IServiceProvider services, ILogger<StartupService> logger) : IHostedService
+public sealed class StartupService(IServiceProvider services, ExportCleaner exportCleaner, ILogger<StartupService> logger) : IHostedService
 {
     /// <inheritdoc />
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -44,7 +44,7 @@ public sealed class StartupService(IServiceProvider services, ILogger<StartupSer
         // Step 4: temporary exports left behind by a stop that skipped the shutdown cleanup
         // (crash, killed process, power loss). Their jobs were just marked failed or are
         // from an earlier run, so nobody can still be downloading them.
-        services.GetRequiredService<ExportCleaner>().ClearAll("startup");
+        exportCleaner.ClearAll("startup");
 
         // Step 5: bring disk and database in line.
         await services.GetRequiredService<Reconciler>().RunAsync(cancellationToken);
@@ -59,10 +59,12 @@ public sealed class StartupService(IServiceProvider services, ILogger<StartupSer
     /// first, so by the time this runs the web server has stopped serving downloads and the job
     /// runner has stopped taking jobs. An export that wimgapi is still writing cannot be deleted
     /// (the file is open); it is skipped here and removed by the startup step instead.
+    /// The cleaner is injected rather than resolved here: stopping last, this service can run
+    /// after the host has disposed its service provider (as the test host does).
     /// </remarks>
     public Task StopAsync(CancellationToken cancellationToken)
     {
-        services.GetRequiredService<ExportCleaner>().ClearAll("shutdown");
+        exportCleaner.ClearAll("shutdown");
         return Task.CompletedTask;
     }
 }

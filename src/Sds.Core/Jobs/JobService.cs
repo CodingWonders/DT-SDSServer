@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Channels;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
@@ -93,7 +94,8 @@ public sealed class JobContext
 /// </summary>
 public sealed class JobService(IDbContextFactory<SdsDbContext> dbFactory, ILogger<JobService> logger)
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    // Same shape as the API responses: camelCase names and enums as strings.
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
     private readonly Channel<(Guid Id, Func<JobContext, CancellationToken, Task<object?>> Work)> _channel =
         Channel.CreateUnbounded<(Guid, Func<JobContext, CancellationToken, Task<object?>>)>();
 

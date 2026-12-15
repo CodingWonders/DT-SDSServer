@@ -559,3 +559,30 @@ export async function confirmDialog(title, message, okText = 'Delete') {
 export function showDialog(title, value) {
   return openDialog({ title, body: value instanceof Node ? value : jsonBlock(value), okText: 'Close', cancelText: null, wide: true });
 }
+
+/**
+ * Filter editor rows (driver group and install image filters): type, include/exclude and
+ * comma separated values. read() returns the list to send to the API.
+ */
+export function filterEditor(filters, types, hint) {
+  const host = h('div', {});
+  const addRow = (f = { type: types[0], policy: 'Include', values: [] }) => {
+    const type = h('select', {}, types.map((t) => h('option', { value: t }, t)));
+    type.value = f.type;
+    const policy = h('select', {}, h('option', { value: 'Include' }, 'Include'), h('option', { value: 'Exclude' }, 'Exclude'));
+    policy.value = f.policy;
+    const values = h('input', { type: 'text', value: (f.values || []).join(', '), placeholder: 'values, comma separated' });
+    const row = h('div', { class: 'filter-row' }, type, policy, values, button('Remove', () => row.remove()));
+    row.read = () => ({ type: type.value, policy: policy.value, values: values.value.split(',').map((v) => v.trim()).filter(Boolean) });
+    host.append(row);
+  };
+  (filters || []).forEach(addRow);
+  return {
+    el: h('div', { class: 'wide' }, h('div', { class: 'hint' }, hint), host, button('Add filter', () => addRow())),
+    read: () => [...host.children].map((r) => r.read()),
+  };
+}
+
+/** One line per filter, for tables. */
+export const filterSummary = (filters) =>
+  (filters?.length ? filters.map((f) => h('div', {}, `${f.type} ${f.policy}: ${f.values.join(', ')}`)) : 'none');

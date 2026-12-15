@@ -4,7 +4,7 @@ Every request and response body of the API. Property names are shown as they app
 
 Sources: `src/Sds.Core/**/*Dtos.cs`, `src/Sds.Core/Settings/ServerSettings.cs`, `src/Sds.Data/Entities/Misc.cs`, `src/Sds.Imaging/WimImageInfo.cs`.
 
-- Images: [ImageGroupDto](#imagegroupdto), [CreateImageGroupRequest](#createimagegrouprequest), [UpdateImageGroupRequest](#updateimagegrouprequest), [ImageDto](#imagedto), [WimImageInfo](#wimimageinfo), [AddImageRequest](#addimagerequest), [UpdateImageRequest](#updateimagerequest), [ExportImageRequest](#exportimagerequest), [CopyImageRequest](#copyimagerequest), [ReplaceImageRequest](#replaceimagerequest), [ExportResult](#exportresult), [CompactResult](#compactresult), [ClientImageDto](#clientimagedto)
+- Images: [ImageGroupDto](#imagegroupdto), [CreateImageGroupRequest](#createimagegrouprequest), [UpdateImageGroupRequest](#updateimagegrouprequest), [ImageDto](#imagedto), [WimImageInfo](#wimimageinfo), [AddImageRequest](#addimagerequest), [UpdateImageRequest](#updateimagerequest), [ImageFilterDto](#imagefilterdto), [ExportImageRequest](#exportimagerequest), [CopyImageRequest](#copyimagerequest), [ReplaceImageRequest](#replaceimagerequest), [ExportResult](#exportresult), [CompactResult](#compactresult), [ClientImageDto](#clientimagedto)
 - Security: [AclDto](#acldto), [AclEntryDto](#aclentrydto)
 - Jobs: [Job](#job)
 - Drivers: [DriverPackageDto](#driverpackagedto), [HardwareIdDto](#hardwareiddto), [DriverImportRequest](#driverimportrequest), [DriverImportResult](#driverimportresult), [SkippedInf](#skippedinf), [UpdateDriverRequest](#updatedriverrequest), [DriverGroupDto](#drivergroupdto), [DriverGroupRequest](#drivergrouprequest), [DriverFilterDto](#driverfilterdto), [DriverGroupMembershipRequest](#drivergroupmembershiprequest), [DriverQueryRequest](#driverqueryrequest), [DriverMatchDto](#drivermatchdto)
@@ -71,6 +71,7 @@ Null fields are left unchanged.
 | `fileCount` | long | |
 | `priority` | int | Lower comes first |
 | `enabled` | bool | Disabled images are hidden from clients |
+| `filters` | [ImageFilterDto](#imagefilterdto)[] | Image filters; empty when every client sees the image |
 | `hasUnattend` | bool | An image unattend is set |
 | `status` | [ImageStatus](enums.md#imagestatus) | |
 | `statusMessage` | string? | Detail for `Missing` or `Error` |
@@ -120,6 +121,17 @@ One image inside a source WIM, returned by `POST /api/images/inspect`.
 | `priority` | int? | 500000 | |
 | `enabled` | bool | true | |
 | `unattendXml` | string? | | Image unattend for every added image |
+| `filters` | [ImageFilterDto](#imagefilterdto)[]? | | Image filters for every added image |
+
+### ImageFilterDto
+
+Install image filter (WDS image filter). All filters of an image must be satisfied for a client to see it.
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | [ImageFilterType](enums.md#imagefiltertype) | |
+| `policy` | [DriverFilterPolicy](enums.md#driverfilterpolicy) | `Include` (WDS "at least one of") or `Exclude` |
+| `values` | string[] | At least one. Trimmed and de-duplicated; `Uuid` values must be GUIDs |
 
 ### UpdateImageRequest
 

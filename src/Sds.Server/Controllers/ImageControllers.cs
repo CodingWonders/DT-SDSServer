@@ -182,6 +182,15 @@ public sealed class ImagesController(ImageService images, UploadStore uploads) :
     [HttpPut("{id:int}/acl")]
     [Authorize(Policy = SdsPolicies.Admin)]
     public Task<AclDto> SetAcl(int id, AclDto acl, CancellationToken ct) => images.SetImageAclAsync(id, acl, ct);
+
+    /// <summary>Returns the image filters (WDS install image filters).</summary>
+    [HttpGet("{id:int}/filters")]
+    public Task<List<ImageFilterDto>> GetFilters(int id, CancellationToken ct) => images.GetImageFiltersAsync(id, ct);
+
+    /// <summary>Replaces the image filters; an empty array removes them all.</summary>
+    [HttpPut("{id:int}/filters")]
+    [Authorize(Policy = SdsPolicies.Admin)]
+    public Task<List<ImageFilterDto>> SetFilters(int id, List<ImageFilterDto> filters, CancellationToken ct) => images.SetImageFiltersAsync(id, filters, ct);
 }
 
 /// <summary>Body of POST /api/images/inspect.</summary>

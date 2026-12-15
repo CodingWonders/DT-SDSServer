@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Sds.Core.Jobs;
 using Sds.Core.Security;
 using Sds.Core.Storage;
+using Sds.Core.Util;
 using Sds.Data;
 using Sds.Data.Entities;
 using Sds.Imaging;
@@ -17,7 +18,7 @@ namespace Sds.Core.Images;
 /// Manages install image groups and install images, reproducing the WDS install image
 /// features: add (split into Res.RWM plus metadata WIM), export (merge back), copy, move,
 /// replace, delete, properties, priority, enable/disable, image unattend, user filters
-/// (NTFS ACLs) and Res.RWM compaction.
+/// (NTFS ACLs), image filters (SMBIOS) and Res.RWM compaction.
 /// </summary>
 public sealed class ImageService(
     IDbContextFactory<SdsDbContext> dbFactory,
@@ -172,7 +173,7 @@ public sealed class ImageService(
     public async Task<List<ImageDto>> ListImagesAsync(string? groupName, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var query = db.Images.AsNoTracking().Include(i => i.ImageGroup).AsQueryable();
+        var query = db.Images.AsNoTracking().Include(i => i.ImageGroup).Include(i => i.Filters).AsSplitQuery().AsQueryable();
         if (groupName is not null)
         {
             if (!await db.ImageGroups.AnyAsync(g => g.Name == groupName, ct))
@@ -200,7 +201,7 @@ public sealed class ImageService(
         using var _ = await LockGroupAsync(image.ImageGroup!.Name, ct);
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var entity = await db.Images.Include(i => i.ImageGroup).FirstAsync(i => i.Id == id, ct);
+        var entity = await db.Images.Include(i => i.ImageGroup).Include(i => i.Filters).FirstAsync(i => i.Id == id, ct);
 
         if (request.Name is not null || request.Description is not null)
         {
@@ -237,6 +238,29 @@ public sealed class ImageService(
         var path = layout.ImageFile(image.ImageGroup!.Name, image.FileName);
         FileAclService.Set(path, acl);
         return FileAclService.Get(path);
+    }
+
+    /// <summary>Returns the image filters (WDS install image filters).</summary>
+    public async Task<List<ImageFilterDto>> GetImageFiltersAsync(int id, CancellationToken ct = default) =>
+        (await LoadImageAsync(id, ct)).Filters.Select(ToDto).ToList();
+
+    /// <summary>
+    /// Replaces the image filters. All filters must be satisfied for a client to see the image;
+    /// an empty list offers the image to every client.
+    /// </summary>
+    public async Task<List<ImageFilterDto>> SetImageFiltersAsync(int id, List<ImageFilterDto> filters, CancellationToken ct = default)
+    {
+        var normalized = NormalizeFilters(filters);
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var entity = await db.Images.Include(i => i.Filters).FirstOrDefaultAsync(i => i.Id == id, ct)
+            ?? throw new SdsNotFoundException($"Image {id} not found.");
+        db.ImageFilters.RemoveRange(entity.Filters);
+        entity.Filters.Clear();
+        entity.Filters.AddRange(normalized);
+        entity.ModifiedUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Set {Count} filter(s) on image {Name}", normalized.Count, entity.Name);
+        return entity.Filters.Select(ToDto).ToList();
     }
 
     /// <summary>Lists the images contained in a source WIM before adding them.</summary>
@@ -279,6 +303,11 @@ public sealed class ImageService(
         if (request.UnattendXml is not null)
         {
             ValidateXml(request.UnattendXml);
+        }
+
+        if (request.Filters is not null)
+        {
+            NormalizeFilters(request.Filters);
         }
 
         // Read the source up front so bad files and bad indexes fail the request, not the job.
@@ -344,6 +373,7 @@ public sealed class ImageService(
             Enabled = request.Enabled,
             SourcePath = source,
             SourceIndex = index,
+            Filters = request.Filters is null ? [] : NormalizeFilters(request.Filters),
         };
         Apply(image, info);
 
@@ -460,6 +490,7 @@ public sealed class ImageService(
                     Priority = image.Priority,
                     Enabled = image.Enabled,
                     UnattendXml = unattend,
+                    Filters = image.Filters.Select(f => new ImageFilterDto(f.Type, f.Policy, f.Values)).ToList(),
                 }, ctx.Range(50, move ? 98 : 100), token);
 
                 // Step 3 (move only): delete the original.
@@ -634,14 +665,17 @@ public sealed class ImageService(
     // ------------------------------------------------------------------
 
     /// <summary>
-    /// Images a deployment client may install: enabled, ready, matching the architecture and
-    /// readable by the caller according to the file ACL (WDS user filter). Sorted by priority
-    /// then name, like the WDS client image list.
+    /// Images a deployment client may install: enabled, ready, matching the architecture,
+    /// whose image filters are all satisfied by the client hardware, and readable by the caller
+    /// according to the file ACL (WDS user filter). Sorted by priority then name, like the WDS
+    /// client image list.
     /// </summary>
-    public async Task<List<ClientImageDto>> ListForClientAsync(WindowsIdentity? identity, string? architecture, string? group, CancellationToken ct = default)
+    public async Task<List<ClientImageDto>> ListForClientAsync(WindowsIdentity? identity, string? architecture, string? group, ClientHardwareInfo? hardware = null, CancellationToken ct = default)
     {
+        hardware ??= new ClientHardwareInfo();
+        var uuid = Identifiers.NormalizeGuid(hardware.Uuid);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var query = db.Images.AsNoTracking().Include(i => i.ImageGroup).Where(i => i.Enabled && i.Status == ImageStatus.Ready);
+        var query = db.Images.AsNoTracking().Include(i => i.ImageGroup).Include(i => i.Filters).AsSplitQuery().Where(i => i.Enabled && i.Status == ImageStatus.Ready);
         if (architecture is not null)
         {
             query = query.Where(i => i.Architecture == architecture);
@@ -654,6 +688,7 @@ public sealed class ImageService(
 
         var images = await query.ToListAsync(ct);
         return images
+            .Where(i => i.Filters.All(f => FilterMatches(f, hardware, uuid)))
             .Where(i => identity is null || FileAclService.CanRead(identity, layout.ImageFile(i.ImageGroup!.Name, i.FileName)))
             .OrderBy(i => i.Priority).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
             .Select(i => new ClientImageDto(i.Id, i.ImageGroup!.Name, i.Name, i.Description, i.Architecture, i.Languages, i.DefaultLanguage, i.Version, i.TotalBytes,
@@ -666,9 +701,62 @@ public sealed class ImageService(
             .ToList();
     }
 
+    /// <summary>
+    /// Evaluates one image filter against the client hardware, like WDS does for the
+    /// WDS.Filter.Image.SMBIOS.* rules. UUID values are compared as GUIDs.
+    /// </summary>
+    internal static bool FilterMatches(InstallImageFilter filter, ClientHardwareInfo hardware, Guid? uuid)
+    {
+        if (filter.Type == ImageFilterType.Uuid)
+        {
+            var hit = uuid is not null && filter.Values.Any(v => Guid.TryParse(v, out var g) && g == uuid);
+            return FilterMatching.Apply(filter.Policy, hit);
+        }
+
+        return FilterMatching.Matches(filter.Policy, filter.Values, filter.Type switch
+        {
+            ImageFilterType.Manufacturer => hardware.Manufacturer,
+            ImageFilterType.Model => hardware.Model,
+            ImageFilterType.ChassisType => hardware.ChassisType,
+            ImageFilterType.BiosVendor => hardware.BiosVendor,
+            ImageFilterType.BiosVersion => hardware.BiosVersion,
+            _ => null,
+        });
+    }
+
     // ------------------------------------------------------------------
     // Section: helpers
     // ------------------------------------------------------------------
+
+    /// <summary>Validates filters from the API and turns them into entities (values trimmed, UUIDs canonical).</summary>
+    internal static List<InstallImageFilter> NormalizeFilters(List<ImageFilterDto>? filters)
+    {
+        var result = new List<InstallImageFilter>();
+        foreach (var f in filters ?? [])
+        {
+            if (!Enum.IsDefined(f.Type) || !Enum.IsDefined(f.Policy))
+            {
+                throw new SdsValidationException("Unknown filter type or policy.");
+            }
+
+            var values = (f.Values ?? []).Select(v => v?.Trim() ?? string.Empty).Where(v => v.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (values.Count == 0)
+            {
+                throw new SdsValidationException($"Filter {f.Type} needs at least one value.");
+            }
+
+            if (f.Type == ImageFilterType.Uuid)
+            {
+                values = values.Select(v => Guid.TryParse(v, out var g) ? g.ToString("D") : throw new SdsValidationException($"'{v}' is not a valid UUID.")).ToList();
+            }
+
+            result.Add(new InstallImageFilter { Type = f.Type, Policy = f.Policy, Values = values });
+        }
+
+        return result;
+    }
+
+    private static ImageFilterDto ToDto(InstallImageFilter f) => new(f.Type, f.Policy, f.Values);
 
     /// <summary>Acquires the write lock of a group. Dispose the result to release it.</summary>
     internal static async Task<IDisposable> LockGroupAsync(string group, CancellationToken ct)
@@ -681,7 +769,7 @@ public sealed class ImageService(
     private async Task<InstallImage> LoadImageAsync(int id, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await db.Images.AsNoTracking().Include(i => i.ImageGroup).FirstOrDefaultAsync(i => i.Id == id, ct)
+        return await db.Images.AsNoTracking().Include(i => i.ImageGroup).Include(i => i.Filters).FirstOrDefaultAsync(i => i.Id == id, ct)
             ?? throw new SdsNotFoundException($"Image {id} not found.");
     }
 
@@ -750,6 +838,7 @@ public sealed class ImageService(
             FileCount = i.FileCount,
             Priority = i.Priority,
             Enabled = i.Enabled,
+            Filters = i.Filters.Select(ToDto).ToList(),
             HasUnattend = i.UnattendFile is not null,
             Status = i.Status,
             StatusMessage = i.StatusMessage,

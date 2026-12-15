@@ -85,6 +85,9 @@ public sealed record ImageDto
     /// <summary>Enabled flag.</summary>
     public bool Enabled { get; init; }
 
+    /// <summary>Image filters (WDS install image filters); empty when every client sees the image.</summary>
+    public IReadOnlyList<ImageFilterDto> Filters { get; init; } = [];
+
     /// <summary>True when an image unattend file is configured.</summary>
     public bool HasUnattend { get; init; }
 
@@ -139,6 +142,37 @@ public sealed record AddImageRequest
 
     /// <summary>Optional image unattend XML applied to every added image.</summary>
     public string? UnattendXml { get; init; }
+
+    /// <summary>Optional image filters applied to every added image.</summary>
+    public List<ImageFilterDto>? Filters { get; init; }
+}
+
+/// <summary>Install image filter as exchanged with the API.</summary>
+public sealed record ImageFilterDto(ImageFilterType Type, DriverFilterPolicy Policy, List<string> Values);
+
+/// <summary>
+/// SMBIOS data a deployment client reports with GET /api/client/images; evaluated against the
+/// image filters. Every field is optional.
+/// </summary>
+public sealed record ClientHardwareInfo
+{
+    /// <summary>SMBIOS manufacturer.</summary>
+    public string? Manufacturer { get; init; }
+
+    /// <summary>SMBIOS model.</summary>
+    public string? Model { get; init; }
+
+    /// <summary>Chassis type.</summary>
+    public string? ChassisType { get; init; }
+
+    /// <summary>BIOS vendor.</summary>
+    public string? BiosVendor { get; init; }
+
+    /// <summary>BIOS version.</summary>
+    public string? BiosVersion { get; init; }
+
+    /// <summary>SMBIOS UUID.</summary>
+    public string? Uuid { get; init; }
 }
 
 /// <summary>Body of PATCH /api/images/{id}. Null fields are left unchanged.</summary>

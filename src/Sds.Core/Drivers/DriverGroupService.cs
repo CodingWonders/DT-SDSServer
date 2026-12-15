@@ -216,10 +216,10 @@ public sealed class DriverGroupService(IDbContextFactory<SdsDbContext> dbFactory
         }
         else
         {
-            hit = value is not null && filter.Values.Any(v => string.Equals(v.Trim(), value.Trim(), StringComparison.OrdinalIgnoreCase));
+            return FilterMatching.Matches(filter.Policy, filter.Values, value);
         }
 
-        return filter.Policy == DriverFilterPolicy.Include ? hit : !hit;
+        return FilterMatching.Apply(filter.Policy, hit);
     }
 
     private static async Task<DriverGroup> LoadAsync(SdsDbContext db, string name, CancellationToken ct) =>

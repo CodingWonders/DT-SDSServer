@@ -61,12 +61,13 @@ public sealed class ClientController(
     }
 
     /// <summary>
-    /// Images the authenticated user may install, filtered by architecture and by the image
-    /// file permissions (WDS user filter).
+    /// Images the authenticated user may install, filtered by architecture, by the image
+    /// filters (evaluated against the SMBIOS data the client reports in the query string) and
+    /// by the image file permissions (WDS user filter).
     /// </summary>
     [HttpGet("images")]
     [Authorize]
-    public Task<List<ClientImageDto>> Images([FromQuery] string? architecture, [FromQuery] string? group, CancellationToken ct)
+    public Task<List<ClientImageDto>> Images([FromQuery] string? architecture, [FromQuery] string? group, [FromQuery] ClientHardwareInfo hardware, CancellationToken ct)
     {
         // The user filter impersonates the caller's Windows token. A password session has no
         // token, and listing without the filter would show images the user may not read.
@@ -75,7 +76,7 @@ public sealed class ClientController(
             throw new UnauthorizedAccessException("The client image list is filtered by the caller's Windows token and needs Windows sign-in; password sessions cannot use it.");
         }
 
-        return images.ListForClientAsync(User.Identity as WindowsIdentity, Identifiers.NormalizeArchitecture(architecture), group, ct);
+        return images.ListForClientAsync(User.Identity as WindowsIdentity, Identifiers.NormalizeArchitecture(architecture), group, hardware, ct);
     }
 
     /// <summary>

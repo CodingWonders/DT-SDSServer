@@ -48,7 +48,7 @@ Progress never goes down. Jobs made of several steps (a copy is an export then a
 
 To estimate the time left, divide the time between `startedUtc` and `progressUtc` by `progress` and multiply by `100 - progress`. The web console does this and shows it in the job tray.
 
-`resultJson` is a **string** that contains JSON (camelCase). Parse it a second time:
+`resultJson` is a **string** that contains JSON (camelCase, enums as strings like the rest of the API). Parse it a second time:
 
 ```powershell
 $result = $job.resultJson | ConvertFrom-Json
