@@ -21,8 +21,9 @@
   color-scheme: light;
 }
 
+/* The color mode of the system, unless the account menu set one (data-theme). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     --bg: #11151c;
     --panel: #1a2029;
     --panel-2: #222a35;
@@ -38,6 +39,23 @@
     --shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
     color-scheme: dark;
   }
+}
+
+:root[data-theme="dark"] {
+  --bg: #11151c;
+  --panel: #1a2029;
+  --panel-2: #222a35;
+  --text: #e6e9ee;
+  --muted: #9aa5b4;
+  --border: #2f3946;
+  --accent: #5b8def;
+  --accent-text: #0b0f14;
+  --danger: #ef6b6b;
+  --ok: #5cc26a;
+  --warn: #e3a33b;
+  --code-bg: #0f1319;
+  --shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -206,3 +224,63 @@ pre.out { background: var(--code-bg); border: 1px solid var(--border); border-ra
 
 .checklist { max-height: 260px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
 .checklist label { display: flex; gap: 8px; padding: 3px 0; }
+
+/* Account menu */
+.menu { position: relative; }
+.menu summary { cursor: pointer; padding: 4px 8px; border-radius: 6px; list-style: none; }
+.menu summary::after { content: " \25BE"; color: var(--muted); }
+.menu summary:hover { background: var(--panel-2); }
+.menu-body { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; min-width: 240px; display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+
+/* Lists with a selection */
+.toolbar.selection { align-items: center; min-height: 34px; }
+.toolbar.selection > .hint { min-width: 150px; }
+th.pick, td.pick { width: 28px; }
+tr[data-key] { cursor: default; }
+tr[data-key]:hover td { background: var(--panel-2); }
+tr.chosen td { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+
+/* Choosing and dropping files */
+.file-row { display: flex; gap: 8px; align-items: center; }
+.file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-2); color: var(--text); }
+.dropping { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 6px; }
+
+/* Every property of an object */
+.all-settings table { width: 100%; margin: 8px 0; border-collapse: collapse; font-size: 12.5px; }
+.all-settings th, .all-settings td { text-align: left; vertical-align: top; padding: 3px 8px; border-bottom: 1px solid var(--border); word-break: break-word; }
+.all-settings th { width: 190px; font-weight: normal; color: var(--muted); }
+.offscreen { position: fixed; left: -9999px; }
+
+.pre { white-space: pre-wrap; }
+h2.first { margin-top: 0; }
+.good { color: var(--ok); }
+.warn { color: var(--warn); }
+.bad { color: var(--danger); white-space: pre-wrap; }
+.attention { margin: 0 0 14px; padding-left: 20px; }
+a.tile { text-decoration: none; color: inherit; }
+.checklist.row { display: flex; flex-wrap: wrap; gap: 14px; }
+.checklist.tall { max-height: none; }
+.checklist .indent { margin-left: 24px; }
+.wide-bar { width: 100%; height: 10px; margin-bottom: 12px; }
+.log { max-height: 50vh; overflow: auto; }
+.log-ok { color: var(--ok); }
+.log-note { color: var(--warn); }
+.log-error { color: var(--danger); }
+
+/* On a phone each row of a list is a card: the name of the column, then the value. */
+@media (max-width: 600px) {
+  .table-wrap table, .table-wrap tbody, .table-wrap tr { display: block; }
+  .table-wrap thead { position: absolute; left: -9999px; }
+  .table-wrap tr { position: relative; padding: 10px 12px 10px 40px; border-bottom: 1px solid var(--border); }
+  .table-wrap tr:last-child { border-bottom: 0; }
+  .table-wrap td { display: grid; grid-template-columns: 38% 1fr; gap: 8px; padding: 2px 0; border: 0; }
+  .table-wrap td::before { content: attr(data-label); color: var(--muted); }
+  .table-wrap td > * { grid-column: 2; justify-self: start; }
+  .table-wrap td > .progress { justify-self: stretch; }
+  .table-wrap td:empty { display: none; }
+  .table-wrap td.pick { position: absolute; left: 12px; top: 10px; display: block; width: auto; }
+  .table-wrap td.pick::before { content: none; }
+  .table-wrap tr.chosen { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .table-wrap tr.chosen td, .table-wrap tr[data-key]:hover td { background: none; }
+  .toolbar.selection > .hint { width: 100%; }
+}

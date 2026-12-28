@@ -1,10 +1,11 @@
 // Image group and install image views: everything under IMAGES (WDS "Install Images").
 
 import {
-  api, apiOptional, seg, query, upload, trackJob, jobResult, jobFileUrl,
-  h, toast, attempt, fmtBytes, fmtDate, badge, table, button, form, field,
-  openDialog, confirmDialog, showDialog, filterEditor,
+  api, apiOptional, seg, query, upload, trackJob, jobResult, jobFileUrl, session,
+  h, toast, attempt, fmtBytes, fmtDate, badge, table, button, form, field, lockFields,
+  openDialog, showDialog, filterEditor, grid, runBatch, confirmRows, allSettings, unattendPicker, acceptDrop,
 } from './lib.js';
+import { t, tv, mark } from './i18n.js';
 
 /** Install image filter types (WDS image filters on the client SMBIOS data). */
 const IMAGE_FILTER_TYPES = ['Manufacturer', 'Model', 'ChassisType', 'BiosVendor', 'BiosVersion', 'Uuid'];
@@ -15,47 +16,51 @@ const IMAGE_FILTER_TYPES = ['Manufacturer', 'Model', 'ChassisType', 'BiosVendor'
 
 /**
  * Opens the permission editor. Inherited entries are shown read only; explicit entries can
- * be added, changed or removed. Saving replaces the explicit entries (PUT .../acl).
+ * be added, changed or removed. Saving replaces the explicit entries (PUT .../acl). Readers
+ * only see the entries.
  */
 export async function aclDialog(title, path) {
   const acl = await api('GET', path);
-  const inherit = field({ name: 'inherit', label: 'Inherit permissions from the parent folder', type: 'checkbox', value: acl.inheritFromParent });
-
+  const inherit = field({ name: 'inherit', label: t('Inherit permissions from the parent folder'), type: 'checkbox', value: acl.inheritFromParent });
   const inherited = acl.entries.filter((e) => e.inherited);
+  const explicit = acl.entries.filter((e) => !e.inherited);
   const rowsHost = h('div', {});
+
+  const list = (entries, empty) => table([
+    { label: t('Identity (DOMAIN\\name or S-1-...)'), value: (e) => e.identity },
+    { label: t('Access'), value: (e) => tv('Access', e.access) },
+    { label: t('Type'), value: (e) => tv('EntryType', e.allow ? 'Allow' : 'Deny') },
+  ], entries, { empty });
 
   // One editable row per explicit entry.
   const addRow = (entry = { identity: '', access: 'Read', allow: true }) => {
-    const identity = h('input', { type: 'text', value: entry.identity, placeholder: 'DOMAIN\\name or S-1-...' });
-    const access = h('select', {}, ['Read', 'Modify', 'FullControl'].map((a) => h('option', { value: a }, a)));
+    const identity = h('input', { type: 'text', value: entry.identity, placeholder: t('DOMAIN\\user or group') });
+    const access = h('select', {}, ['Read', 'Modify', 'FullControl'].map((a) => h('option', { value: a }, tv('Access', a))));
     access.value = entry.access;
-    const allow = h('select', {}, h('option', { value: 'true' }, 'Allow'), h('option', { value: 'false' }, 'Deny'));
+    const allow = h('select', {}, h('option', { value: 'true' }, tv('EntryType', 'Allow')), h('option', { value: 'false' }, tv('EntryType', 'Deny')));
     allow.value = String(entry.allow);
-    const row = h('div', { class: 'filter-row' }, identity, access, allow, button('Remove', () => row.remove()));
+    const row = h('div', { class: 'filter-row' }, identity, access, allow, button(t('Remove'), () => row.remove(), ''));
     row.read = () => ({ identity: identity.value.trim(), access: access.value, allow: allow.value === 'true' });
     rowsHost.append(row);
   };
-  acl.entries.filter((e) => !e.inherited).forEach(addRow);
+
+  inherit.input.disabled = !session.isAdmin;
+  if (session.isAdmin) explicit.forEach(addRow); else rowsHost.append(list(explicit, t('None.')));
 
   const body = h('div', {},
     inherit.el,
-    h('h2', {}, 'Inherited entries'),
-    table([
-      { label: 'Identity', value: (e) => e.identity },
-      { label: 'Access', value: (e) => e.access },
-      { label: 'Type', value: (e) => (e.allow ? 'Allow' : 'Deny') },
-    ], inherited, { empty: 'No inherited entries.' }),
-    h('h2', {}, 'Explicit entries'),
-    h('p', { class: 'hint' }, 'For image files these entries are the WDS user filter: only accounts that can read the file see the image in GET /api/client/images.'),
+    h('h2', {}, t('Inherited entries (read only)')),
+    list(inherited, t('None.')),
+    h('p', { class: 'hint' }, t('Explicit entries. For image files they are the WDS user filter: only accounts that can read the file see the image.')),
     rowsHost,
-    button('Add entry', () => addRow()));
+    session.isAdmin ? button(t('Add'), () => addRow(), '') : null);
 
   return openDialog({
-    title, body, okText: 'Save', wide: true,
+    title, body, wide: true, okText: session.isAdmin ? t('Save') : null, cancelText: session.isAdmin ? t('Cancel') : t('Close'),
     onOk: async () => {
       const entries = [...rowsHost.children].map((r) => r.read()).filter((e) => e.identity);
       await api('PUT', path, { body: { inheritFromParent: inherit.get(), entries } });
-      toast('Permissions saved', 'ok');
+      toast(t('Permissions saved.'), 'ok');
     },
   });
 }
@@ -66,34 +71,18 @@ export async function aclDialog(title, path) {
  */
 async function imageFiltersDialog(image) {
   const filters = await api('GET', `/api/images/${image.id}/filters`);
-  const editor = filterEditor(filters, IMAGE_FILTER_TYPES, 'Filters (all must match for a client to see the image)');
+  const hint = t('Filters decide which client computers see this image, from the hardware data the client reports. A client sees the image only when it meets every filter. With no filters, every client sees it.');
+  if (!session.isAdmin) {
+    const rows = filters.map((f) => h('div', {}, `${tv('FilterType', f.type)} ${f.policy === 'Exclude' ? '<>' : '='} ${f.values.join(', ')}`));
+    return showDialog(`${t('Filters')}: ${image.name}`, h('div', {}, h('p', { class: 'lead' }, hint), rows.length ? rows : t('none')));
+  }
+  const editor = filterEditor(filters, IMAGE_FILTER_TYPES, hint);
   return openDialog({
-    title: `Filters of ${image.name}`, wide: true, okText: 'Save',
-    body: h('div', { class: 'form-grid' },
-      h('p', { class: 'lead wide' }, 'Clients report their SMBIOS data when they list images; images whose filters do not match are hidden. Values are not case sensitive.'),
-      editor.el),
+    title: `${t('Filters')}: ${image.name}`, wide: true, okText: t('Save'),
+    body: h('div', { class: 'form-grid' }, editor.el),
     onOk: async () => {
       await api('PUT', `/api/images/${image.id}/filters`, { body: editor.read() });
-      toast('Filters saved', 'ok');
-    },
-  });
-}
-
-/** Opens an XML editor for an unattend file stored behind GET/PUT/DELETE path. */
-export async function unattendDialog(title, path) {
-  const xml = await apiOptional('GET', path, { text: true });
-  const editor = field({ name: 'xml', label: 'Unattend XML (leave empty and save to remove it)', type: 'textarea', value: xml ?? '', rows: 18, wide: true });
-  return openDialog({
-    title, body: h('div', {}, editor.el), okText: 'Save', wide: true,
-    onOk: async () => {
-      const value = editor.get();
-      if (value) {
-        await api('PUT', path, { body: value, contentType: 'application/xml' });
-        toast('Unattend saved', 'ok');
-      } else {
-        await apiOptional('DELETE', path);
-        toast('Unattend removed', 'ok');
-      }
+      toast(t('Image saved.'), 'ok');
     },
   });
 }
@@ -104,34 +93,56 @@ export async function unattendDialog(title, path) {
 
 /**
  * Builds the source part of a form. resolve() uploads the file when one was chosen (once)
- * and returns { sourcePath, uploadId } to send to the API.
+ * and returns { sourcePath, uploadId } to send to the API. dropped is a file to start with.
  */
-function sourcePicker() {
-  const path = field({ name: 'sourcePath', label: 'Source WIM or ESD path on the server', placeholder: 'D:\\sources\\install.wim', wide: true });
-  const file = field({ name: 'file', label: 'or upload a file from this browser', type: 'file', accept: '.wim,.esd,.swm', wide: true });
-  const status = h('div', { class: 'hint' });
+function sourcePicker(dropped) {
+  const path = field({ name: 'sourcePath', label: t('Source WIM or ESD path on the server'), placeholder: 'D:\\sources\\install.wim', wide: true });
+  const file = field({ name: 'file', label: t('or a WIM, ESD or SWM file on this computer (uploaded)'), type: 'file', accept: '.wim,.esd,.swm', wide: true });
+  const status = h('div', { class: 'hint wide' }, dropped?.name);
   let uploaded = null;
   let uploadedFile = null;
+  file.input.addEventListener('change', () => { dropped = null; status.textContent = ''; });
 
   const resolve = async () => {
-    const chosen = file.get();
+    const chosen = file.get() ?? dropped;
     if (chosen) {
       if (uploadedFile !== chosen) {
-        status.textContent = 'Uploading...';
         uploaded = await upload(chosen, (_, text) => { status.textContent = text; });
         uploadedFile = chosen;
-        status.textContent = `Uploaded ${chosen.name} (${fmtBytes(uploaded.size)})`;
+        status.textContent = `${chosen.name} (${fmtBytes(uploaded.size)})`;
       }
       return { sourcePath: null, uploadId: uploaded.uploadId };
     }
     const p = path.get();
-    if (!p) {
-      throw new Error('Enter a server path or choose a file.');
-    }
+    if (!p) throw new Error(t('Enter a server path or choose a file.'));
     return { sourcePath: p, uploadId: null };
   };
 
   return { el: [path.el, file.el, status], resolve };
+}
+
+/** A choice between an existing group and a new one, created by resolve(). */
+export function groupPicker(label, names, selected, create) {
+  const NEW = '\n';
+  const group = field({ name: 'group', label, type: 'select', options: [...names.map((n) => ({ value: n, label: n })), { value: NEW, label: `(${t('New group')})` }], value: selected || names[0] || NEW });
+  const f = form([{ name: 'name', label: t('Name') }, { name: 'description', label: t('Description (optional)') }]);
+  const update = () => { f.el.hidden = group.input.value !== NEW; };
+  group.input.addEventListener('change', update);
+  update();
+  let created = null;
+  return {
+    el: h('div', { class: 'wide' }, group.el, f.el),
+    resolve: async () => {
+      if (group.input.value !== NEW) return group.input.value;
+      const v = f.values();
+      if (!v.name) throw new Error(t('Enter a name for the group.'));
+      if (created !== v.name) {
+        await create(v);
+        created = v.name;
+      }
+      return v.name;
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------------------
@@ -140,47 +151,50 @@ function sourcePicker() {
 
 export const imageGroupsView = {
   id: 'image-groups',
-  title: 'Image groups',
-  group: 'Images',
+  title: mark('Image groups'),
+  group: mark('Install Images'),
   async render(root) {
-    const host = h('div', {});
+    const list = grid({
+      key: (g) => g.name,
+      selected: [mark('Selected group'), mark('{0} selected groups')],
+      empty: t('No image groups. Create one, then add images to it.'),
+      onOpen: (g) => showImages(g),
+      columns: [
+        { label: mark('Name'), value: (g) => g.name },
+        { label: mark('Description'), value: (g) => g.description ?? '' },
+        { label: mark('Images'), value: (g) => g.imageCount },
+        { label: 'Res.RWM', value: (g) => fmtBytes(g.resourceFileBytes) },
+        { label: mark('UNC path'), value: (g) => h('span', { class: 'mono' }, g.uncPath) },
+        { label: mark('Modified'), value: (g) => fmtDate(g.modifiedUtc) },
+      ],
+      actions: [
+        { label: mark('Show images'), single: true, run: ([g]) => showImages(g) },
+        { label: mark('Edit'), single: true, write: true, run: ([g]) => editGroup(g) },
+        { label: mark('Permissions'), single: true, run: ([g]) => attempt(() => aclDialog(t('Permissions of {0}', g.name), `/api/image-groups/${seg(g.name)}/acl`)) },
+        { label: mark('Compact'), write: true, run: (rows) => compact(rows) },
+        { label: mark('Delete'), write: true, kind: 'danger', run: (rows) => deleteGroups(rows) },
+      ],
+    });
     root.append(
-      h('h1', {}, 'Image groups'),
-      h('p', { class: 'lead' }, 'Folders under IMAGES. Each group holds one Res.RWM with the file data of all its images.'),
-      h('div', { class: 'toolbar' }, button('New group', () => createGroup(), 'primary'), button('Refresh', () => load(), '')),
-      host);
+      h('h1', {}, t('Image groups')),
+      h('p', { class: 'lead' }, t('Images of one group share their files, so similar images take little extra space. Permissions can be set for a whole group.')),
+      h('div', { class: 'toolbar' }, session.isAdmin ? button(t('New group'), () => createGroup(), 'primary') : null, button(t('Refresh'), () => load(), '')),
+      list.el);
+
+    const showImages = (g) => { location.hash = `images/${encodeURIComponent(g.name)}`; };
 
     const load = async () => {
       const groups = await attempt(() => api('GET', '/api/image-groups'));
-      if (!groups) return;
-      host.replaceChildren(table([
-        { label: 'Name', value: (g) => g.name },
-        { label: 'Description', value: (g) => g.description ?? '' },
-        { label: 'Images', value: (g) => g.imageCount },
-        { label: 'Res.RWM', value: (g) => fmtBytes(g.resourceFileBytes) },
-        { label: 'UNC path', value: (g) => h('span', { class: 'mono' }, g.uncPath) },
-        { label: 'Modified', value: (g) => fmtDate(g.modifiedUtc) },
-      ], groups, {
-        empty: 'No image groups. Create one, then add images to it.',
-        actions: (g) => [
-          button('Edit', () => editGroup(g)),
-          button('Permissions', () => attempt(() => aclDialog(`Permissions of ${g.name}`, `/api/image-groups/${seg(g.name)}/acl`))),
-          button('Compact', () => compact(g)),
-          button('Delete', () => deleteGroup(g)),
-        ],
-      }));
+      if (groups) list.show(groups);
     };
 
     const createGroup = () => {
-      const f = form([
-        { name: 'name', label: 'Name' },
-        { name: 'description', label: 'Description' },
-      ]);
+      const f = form([{ name: 'name', label: t('Name') }, { name: 'description', label: t('Description') }]);
       openDialog({
-        title: 'New image group', body: f.el, okText: 'Create',
+        title: t('New image group'), body: f.el, okText: t('Create'),
         onOk: async () => {
           await api('POST', '/api/image-groups', { body: f.values() });
-          toast('Group created', 'ok');
+          toast(t('Group created.'), 'ok');
           load();
         },
       });
@@ -188,40 +202,47 @@ export const imageGroupsView = {
 
     const editGroup = (g) => {
       const f = form([
-        { name: 'name', label: 'Name (renames the folder)', value: g.name },
-        { name: 'description', label: 'Description', value: g.description },
+        { name: 'name', label: t('Name (renames the folder)'), value: g.name },
+        { name: 'description', label: t('Description'), value: g.description },
       ]);
       openDialog({
-        title: `Edit ${g.name}`, body: f.el, okText: 'Save',
+        title: t('Edit {0}', g.name), body: f.el, okText: t('Save'),
         onOk: async () => {
           const v = f.values();
           await api('PATCH', `/api/image-groups/${seg(g.name)}`, { body: { name: v.name === g.name ? null : v.name, description: v.description ?? '' } });
-          toast('Group saved', 'ok');
+          toast(t('Group saved.'), 'ok');
           load();
         },
       });
     };
 
-    const compact = async (g) => {
-      const job = await attempt(() => api('POST', `/api/image-groups/${seg(g.name)}/compact`));
-      trackJob(job, {
-        onDone: (j) => {
-          const r = jobResult(j);
-          if (r) toast(`Compacted ${g.name}: ${fmtBytes(r.bytesReclaimed)} reclaimed`, 'ok');
-          load();
-        },
+    const compact = async (rows) => {
+      if (!await confirmRows(rows.length === 1 ? t('Compact group') : t('Compact groups'), rows, (g) => g.name,
+        [mark('Compact the group {0}?'), mark('Compact these {0} groups?')],
+        t('This rebuilds Res.RWM to reclaim the space of deleted images. Clients cannot install images of a group while it is compacted.'), t('Compact'))) return;
+      await runBatch(rows, (g) => g.name, async (g) => {
+        trackJob(await api('POST', `/api/image-groups/${seg(g.name)}/compact`), {
+          onDone: (j) => {
+            const r = jobResult(j);
+            if (j.status === 'Succeeded' && r) toast(`${g.name}: ${t('Group compacted: {1} reclaimed.', 1, fmtBytes(r.bytesReclaimed))}`, 'ok');
+            load();
+          },
+        });
       });
     };
 
-    const deleteGroup = (g) => {
-      const force = field({ name: 'force', label: 'Also delete the images it contains', type: 'checkbox', value: false });
+    const deleteGroups = (rows) => {
+      const images = rows.reduce((n, g) => n + (g.imageCount || 0), 0);
+      const force = field({ name: 'force', label: rows.length === 1 ? t('Also delete the {0} image(s) it contains', images) : t('Also delete the {0} image(s) they contain', images), type: 'checkbox', value: false });
       openDialog({
-        title: `Delete ${g.name}`,
-        body: h('div', {}, h('p', {}, `Delete the image group ${g.name} and its folder?`), force.el),
-        okText: 'Delete',
+        title: rows.length === 1 ? t('Delete image group') : t('Delete {0} image groups', rows.length),
+        body: h('div', {}, h('p', {}, rows.length === 1
+          ? t('Delete the image group {0} and its folder?', rows[0].name)
+          : t('Delete these image groups and their folders: {0}?', rows.map((g) => g.name).join(', '))), images ? force.el : null),
+        okText: t('Delete'),
         onOk: async () => {
-          await api('DELETE', `/api/image-groups/${seg(g.name)}${query({ force: force.get() || null })}`);
-          toast('Group deleted', 'ok');
+          await runBatch(rows, (g) => g.name, (g) => api('DELETE', `/api/image-groups/${seg(g.name)}${query({ force: force.get() || null })}`),
+            [mark('Group deleted.'), mark('{0} groups deleted.')]);
           load();
         },
       });
@@ -237,139 +258,148 @@ export const imageGroupsView = {
 
 export const imagesView = {
   id: 'images',
-  title: 'Install images',
-  group: 'Images',
-  async render(root) {
+  title: mark('Install images'),
+  group: mark('Install Images'),
+  async render(root, { argument, action } = {}) {
     const groupFilter = h('select', { onchange: () => load() });
-    const host = h('div', {});
+    const one = [mark('Selected image'), mark('{0} selected images')];
+    const list = grid({
+      key: (i) => String(i.id),
+      selected: one,
+      empty: t('No images. Use "Add images", or drop a WIM or ESD file here.'),
+      onOpen: (i) => attempt(() => editImage(i)),
+      columns: [
+        { label: mark('Name'), value: (i) => [i.name, i.description ? h('div', { class: 'hint' }, i.description) : null] },
+        { label: mark('Group'), value: (i) => i.groupName },
+        { label: mark('File'), value: (i) => h('span', { class: 'mono' }, i.fileName) },
+        { label: mark('Arch'), value: (i) => i.architecture },
+        { label: mark('Version'), value: (i) => [i.version ?? '', i.editionId ? h('div', { class: 'hint' }, i.editionId) : null] },
+        { label: mark('Languages'), value: (i) => (i.languages || []).join(', ') },
+        { label: mark('Size'), value: (i) => fmtBytes(i.totalBytes) },
+        { label: mark('Priority'), value: (i) => i.priority },
+        { label: mark('State'), value: (i) => [
+          i.enabled ? badge(t('Enabled'), 'ok') : badge(t('Disabled'), 'warn'), ' ',
+          badge(tv('ImageStatus', i.status), i.status === 'Ready' ? '' : 'bad'),
+          i.hasUnattend ? [' ', badge(t('Unattend'))] : null,
+          i.filters?.length ? [' ', badge(`${t('Filters')}: ${i.filters.length}`)] : null] },
+      ],
+      actions: [
+        { label: mark('Properties'), single: true, run: ([i]) => attempt(() => editImage(i)) },
+        { label: mark('Enable'), write: true, when: (i) => !i.enabled, run: (rows) => setEnabled(rows, true) },
+        { label: mark('Disable'), write: true, when: (i) => i.enabled, run: (rows) => setEnabled(rows, false) },
+        { label: mark('Filters'), single: true, run: ([i]) => attempt(() => imageFiltersDialog(i)).then(load) },
+        { label: mark('Permissions'), single: true, run: ([i]) => attempt(() => aclDialog(t('Permissions of {0}', i.fileName), `/api/images/${i.id}/acl`)) },
+        { label: mark('Export'), single: true, write: true, run: ([i]) => exportImage(i) },
+        { label: mark('Copy'), write: true, run: (rows) => copyImages(rows, false) },
+        { label: mark('Move'), write: true, run: (rows) => copyImages(rows, true) },
+        { label: mark('Replace'), single: true, write: true, run: ([i]) => replaceImage(i) },
+        { label: mark('Delete'), write: true, kind: 'danger', run: (rows) => deleteImages(rows) },
+      ],
+    });
     root.append(
-      h('h1', {}, 'Install images'),
-      h('p', { class: 'lead' }, 'Each image is a metadata only WIM that references the Res.RWM of its group, like WDS.'),
+      h('h1', {}, t('Install images')),
       h('div', { class: 'toolbar' },
-        h('label', { class: 'field' }, 'Group', groupFilter),
-        button('Add images', () => addImages(), 'primary'),
-        button('Refresh', () => load(), '')),
-      host);
+        h('label', { class: 'field' }, t('Image group'), groupFilter),
+        session.isAdmin ? button(t('Add images'), () => addImages(), 'primary') : null,
+        button(t('Refresh'), () => load(), '')),
+      list.el);
+    if (session.isAdmin) acceptDrop(root, ['.wim', '.esd', '.swm'], (file) => addImages(file));
 
     let groups = [];
 
-    const loadGroups = async () => {
+    const loadGroups = async (selected) => {
       groups = (await attempt(() => api('GET', '/api/image-groups'))) ?? [];
-      const current = groupFilter.value;
-      // replaceChildren takes nodes as separate arguments, so the array is spread.
-      groupFilter.replaceChildren(h('option', { value: '' }, 'All groups'), ...groups.map((g) => h('option', { value: g.name }, g.name)));
-      groupFilter.value = current;
+      const current = selected ?? groupFilter.value;
+      groupFilter.replaceChildren(h('option', { value: '' }, t('(all groups)')), ...groups.map((g) => h('option', { value: g.name }, g.name)));
+      groupFilter.value = groups.some((g) => g.name === current) ? current : '';
+      if (selected && groupFilter.value !== selected) toast(t('The image group {0} no longer exists. It may have been renamed or deleted.', selected), 'error');
     };
 
     const load = async () => {
       const images = await attempt(() => api('GET', `/api/images${query({ group: groupFilter.value })}`));
-      if (!images) return;
-      host.replaceChildren(table([
-        { label: 'Id', value: (i) => i.id },
-        { label: 'Group', value: (i) => i.groupName },
-        { label: 'File', value: (i) => h('span', { class: 'mono' }, i.fileName) },
-        { label: 'Name', value: (i) => [i.name, i.description ? h('div', { class: 'hint' }, i.description) : null] },
-        { label: 'Arch', value: (i) => i.architecture },
-        { label: 'Version', value: (i) => [i.version ?? '', i.editionId ? h('div', { class: 'hint' }, i.editionId) : null] },
-        { label: 'Languages', value: (i) => (i.languages || []).join(', ') },
-        { label: 'Size', value: (i) => fmtBytes(i.totalBytes) },
-        { label: 'Priority', value: (i) => i.priority },
-        { label: 'State', value: (i) => [
-          i.enabled ? badge('Enabled', 'ok') : badge('Disabled', 'warn'), ' ',
-          badge(i.status, i.status === 'Ready' ? '' : 'bad'),
-          i.hasUnattend ? [' ', badge('Unattend')] : null,
-          i.filters?.length ? [' ', badge(`${i.filters.length} filter${i.filters.length > 1 ? 's' : ''}`)] : null] },
-      ], images, {
-        empty: 'No images. Use "Add images" to import a WIM.',
-        actions: (i) => [
-          button('Details', () => showDialog(`Image ${i.id}`, i)),
-          button('Edit', () => editImage(i)),
-          button(i.enabled ? 'Disable' : 'Enable', () => toggle(i)),
-          button('Export', () => exportImage(i)),
-          button('Copy', () => copyImage(i, false)),
-          button('Move', () => copyImage(i, true)),
-          button('Replace', () => replaceImage(i)),
-          button('Unattend', () => attempt(() => unattendDialog(`Unattend of ${i.name}`, `/api/images/${i.id}/unattend`)).then(load)),
-          button('Permissions', () => attempt(() => aclDialog(`Permissions of ${i.fileName}`, `/api/images/${i.id}/acl`))),
-          button('Filters', () => attempt(() => imageFiltersDialog(i)).then(load)),
-          button('Delete', () => deleteImage(i)),
-        ],
-      }));
+      if (images) list.show(images);
     };
+    const reload = async () => { await loadGroups(); await load(); };
 
-    // Add images: choose group and source, inspect the WIM, pick indexes, then queue the job.
-    const addImages = () => {
-      if (groups.length === 0) {
-        toast('Create an image group first.', 'error');
-        return;
-      }
-      const group = field({ name: 'group', label: 'Image group', type: 'select', options: groups.map((g) => g.name), value: groupFilter.value || groups[0].name });
-      const source = sourcePicker();
-      const indexHost = h('div', { class: 'checklist wide' }, h('span', { class: 'hint' }, 'Press "Inspect source" to list the images it contains. With none selected, every image is added.'));
+    // Add images: choose group and source, read the file, pick images, then queue the job.
+    const addImages = (dropped) => {
+      const group = groupPicker(t('Image group'), groups.map((g) => g.name), groupFilter.value, (v) => api('POST', '/api/image-groups', { body: v }));
+      const source = sourcePicker(dropped);
+      const indexHost = h('div', { class: 'checklist wide' }, h('span', { class: 'hint' }, t('Press "Read the file" to list its images. With none selected, every image is added.')));
       const opts = form([
-        { name: 'fileName', label: 'Metadata WIM file name', placeholder: 'defaults to the source name' },
-        { name: 'name', label: 'Image name (single image only)' },
-        { name: 'description', label: 'Description (single image only)' },
-        { name: 'priority', label: 'Priority', type: 'number' },
-        { name: 'enabled', label: 'Enabled', type: 'checkbox', value: true },
-        { name: 'unattendXml', label: 'Image unattend XML (optional)', type: 'textarea', wide: true, rows: 4 },
+        { name: 'name', label: t('Image name (only for a single image)') },
+        { name: 'description', label: t('Description (only for a single image)') },
+        { name: 'fileName', label: t('File name in the group (optional)'), placeholder: t('defaults to the source name') },
+        { name: 'priority', label: t('Priority (optional)'), type: 'number' },
+        { name: 'enabled', label: t('Offer the images to computers right away'), type: 'checkbox', value: true },
       ]);
+      const unattend = unattendPicker(t('Image unattend file (optional)'), false);
 
       const inspect = async () => {
         const src = await source.resolve();
-        const list = await api('POST', `/api/images/inspect${query({ uploadId: src.uploadId })}`, { body: { sourcePath: src.sourcePath } });
-        indexHost.replaceChildren(...list.map((img) => h('label', {},
+        const found = await api('POST', `/api/images/inspect${query({ uploadId: src.uploadId })}`, { body: { sourcePath: src.sourcePath } });
+        indexHost.replaceChildren(...found.map((img) => h('label', {},
           h('input', { type: 'checkbox', value: img.index }),
-          `${img.index}: ${img.name} (${img.architecture}, ${img.editionId ?? ''} ${img.version ?? ''}, ${fmtBytes(img.totalBytes)})`)));
+          `${img.index}: ${img.name || t('Image {0}', img.index)} (${[img.architecture, img.editionId, img.version, fmtBytes(img.totalBytes)].filter(Boolean).join(', ')})`)));
       };
 
       openDialog({
-        title: 'Add install images', okText: 'Add', wide: true,
+        title: t('Add images'), okText: t('Add'), wide: true,
         body: h('div', { class: 'form-grid' }, group.el, source.el,
-          h('div', { class: 'wide' }, button('Inspect source', () => attempt(inspect), '')), indexHost, opts.el),
+          h('div', { class: 'wide' }, button(t('Read the file'), () => attempt(inspect), '')), indexHost, opts.fields.map((f) => f.el), unattend.el),
         onOk: async () => {
           const src = await source.resolve();
+          const target = await group.resolve();
           const indexes = [...indexHost.querySelectorAll('input:checked')].map((c) => Number(c.value));
-          const body = { ...opts.values(), sourcePath: src.sourcePath, indexes: indexes.length ? indexes : null };
-          const job = await api('POST', `/api/image-groups/${seg(group.get())}/images${query({ uploadId: src.uploadId })}`, { body });
-          trackJob(job, { onDone: () => { loadGroups(); load(); } });
+          const body = { ...opts.values(), unattendXml: unattend.result() ?? null, sourcePath: src.sourcePath, indexes: indexes.length ? indexes : null };
+          const job = await api('POST', `/api/image-groups/${seg(target)}/images${query({ uploadId: src.uploadId })}`, { body });
+          trackJob(job, { onDone: reload });
+          reload();
         },
       });
     };
 
-    const editImage = (i) => {
+    const editImage = async (i) => {
       const f = form([
-        { name: 'name', label: 'Name', value: i.name },
-        { name: 'description', label: 'Description', value: i.description },
-        { name: 'priority', label: 'Priority', type: 'number', value: i.priority },
-        { name: 'enabled', label: 'Enabled', type: 'checkbox', value: i.enabled },
+        { name: 'name', label: t('Name'), value: i.name },
+        { name: 'priority', label: t('Priority'), type: 'number', value: i.priority },
+        { name: 'description', label: t('Description'), value: i.description, wide: true },
+        { name: 'enabled', label: t('Enabled'), type: 'checkbox', value: i.enabled },
       ]);
-      openDialog({
-        title: `Edit image ${i.id}`, body: f.el, okText: 'Save',
+      const unattend = unattendPicker(t('Unattend file:'), i.hasUnattend, !session.isAdmin);
+      if (!session.isAdmin) lockFields(f);
+      await openDialog({
+        title: t('{0} Properties', i.name), wide: true, okText: session.isAdmin ? t('Save') : null, cancelText: session.isAdmin ? t('Cancel') : t('Close'),
+        body: h('div', { class: 'form-grid' }, f.fields.map((x) => x.el), unattend.el, allSettings(i)),
         onOk: async () => {
           const v = f.values();
+          if (!v.name) throw new Error(t('Enter a name for the image.'));
           await api('PATCH', `/api/images/${i.id}`, { body: { ...v, description: v.description ?? '' } });
-          toast('Image saved', 'ok');
+          const xml = unattend.result();
+          if (xml) await api('PUT', `/api/images/${i.id}/unattend`, { body: xml, contentType: 'application/xml' });
+          if (xml === null) await apiOptional('DELETE', `/api/images/${i.id}/unattend`);
+          toast(t('Image saved.'), 'ok');
           load();
         },
       });
     };
 
-    const toggle = async (i) => {
-      await attempt(() => api('PATCH', `/api/images/${i.id}`, { body: { enabled: !i.enabled } }));
+    const setEnabled = async (rows, enabled) => {
+      await runBatch(rows, (i) => i.name, (i) => api('PATCH', `/api/images/${i.id}`, { body: { enabled } }),
+        enabled ? [mark('Image enabled.'), mark('{0} images enabled.')] : [mark('Image disabled.'), mark('{0} images disabled.')]);
       load();
     };
 
     // Export: to a server path, or to the staging area and then download from the job.
     const exportImage = (i) => {
       const f = form([
-        { name: 'destinationPath', label: 'Destination path on the server', placeholder: 'empty: download through the browser', wide: true },
-        { name: 'append', label: 'Append to an existing destination WIM', type: 'checkbox' },
-        { name: 'name', label: 'Exported image name', value: i.name },
-        { name: 'description', label: 'Exported description', value: i.description },
+        { name: 'destinationPath', label: t('Save it on the server'), placeholder: t('empty: download it to this computer'), wide: true },
+        { name: 'append', label: t('Add it to the file if it already exists'), type: 'checkbox', wide: true },
+        { name: 'name', label: t('Exported image name'), value: i.name },
+        { name: 'description', label: t('Exported description'), value: i.description },
       ]);
       openDialog({
-        title: `Export ${i.name}`, body: f.el, okText: 'Export',
+        title: t('Export {0}', i.name), body: f.el, okText: t('Export'),
         onOk: async () => {
           const job = await api('POST', `/api/images/${i.id}/export`, { body: f.values() });
           trackJob(job, {
@@ -377,12 +407,11 @@ export const imagesView = {
               const r = jobResult(j);
               if (j.status !== 'Succeeded' || !r) return;
               if (r.staged) {
-                showDialog('Export ready', h('div', {},
-                  h('p', {}, `${r.name} exported (${fmtBytes(r.bytes)}).`),
-                  h('a', { href: jobFileUrl(j.id), download: '' }, 'Download the WIM'),
-                  h('p', { class: 'hint' }, 'The staged file is kept for the configured retention period.')));
+                showDialog(t('Export image'), h('div', {},
+                  h('p', {}, `${r.name} (${fmtBytes(r.bytes)})`),
+                  h('a', { class: 'btn', href: jobFileUrl(j.id), download: '' }, t('Download'))));
               } else {
-                toast(`Exported to ${r.path}`, 'ok', 10000);
+                toast(t('Exported to {0}.', r.path), 'ok', 10000);
               }
             },
           });
@@ -390,30 +419,39 @@ export const imagesView = {
       });
     };
 
-    const copyImage = (i, move) => {
+    const copyImages = (rows, move) => {
+      const single = rows.length === 1 ? rows[0] : null;
+      const targets = groups.map((g) => g.name).filter((n) => rows.some((i) => i.groupName !== n));
+      if (targets.length === 0) {
+        toast(t('Another image group is needed.'), 'error');
+        return;
+      }
       const f = form([
-        { name: 'targetGroup', label: 'Target group', type: 'select', options: groups.map((g) => g.name).filter((n) => n !== i.groupName) },
-        { name: 'fileName', label: 'File name', placeholder: 'defaults to the current name' },
-        { name: 'name', label: 'Image name', value: i.name },
-        { name: 'description', label: 'Description', value: i.description },
+        { name: 'targetGroup', label: t('Target group'), type: 'select', options: targets },
+        ...(single ? [
+          { name: 'fileName', label: t('File name'), placeholder: t('defaults to the current name') },
+          { name: 'name', label: t('Image name'), value: single.name },
+          { name: 'description', label: t('Description'), value: single.description },
+        ] : []),
       ]);
       openDialog({
-        title: `${move ? 'Move' : 'Copy'} ${i.name}`, body: f.el, okText: move ? 'Move' : 'Copy',
+        title: single ? t(move ? mark('Move {0}') : mark('Copy {0}'), single.name) : t(move ? mark('Move {0} images') : mark('Copy {0} images'), rows.length),
+        body: f.el, okText: move ? t('Move') : t('Copy'),
         onOk: async () => {
           const v = f.values();
-          if (!v.targetGroup) throw new Error('Another image group is needed.');
-          const job = await api('POST', `/api/images/${i.id}/${move ? 'move' : 'copy'}`, { body: v });
-          trackJob(job, { onDone: () => { loadGroups(); load(); } });
+          await runBatch(rows.filter((i) => i.groupName !== v.targetGroup), (i) => i.name, async (i) => {
+            trackJob(await api('POST', `/api/images/${i.id}/${move ? 'move' : 'copy'}`, { body: v }), { onDone: reload });
+          });
         },
       });
     };
 
     const replaceImage = (i) => {
       const source = sourcePicker();
-      const index = field({ name: 'index', label: 'Image index in the source', type: 'number', value: 1 });
+      const index = field({ name: 'index', label: t('Index of the image in that file'), type: 'number', value: 1 });
       openDialog({
-        title: `Replace ${i.name}`, okText: 'Replace',
-        body: h('div', { class: 'form-grid' }, source.el, index.el),
+        title: t('Replace {0}', i.name), okText: t('Replace'),
+        body: h('div', { class: 'form-grid' }, h('p', { class: 'lead wide' }, t('The image keeps its name, priority and settings.')), source.el, index.el),
         onOk: async () => {
           const src = await source.resolve();
           const job = await api('POST', `/api/images/${i.id}/replace${query({ uploadId: src.uploadId })}`, { body: { sourcePath: src.sourcePath, index: index.get() ?? 1 } });
@@ -422,14 +460,18 @@ export const imagesView = {
       });
     };
 
-    const deleteImage = async (i) => {
-      if (await confirmDialog('Delete image', `Delete ${i.name} (${i.fileName}) from ${i.groupName}? Its data stays in Res.RWM until the group is compacted.`)) {
-        await attempt(() => api('DELETE', `/api/images/${i.id}`));
-        load();
+    const deleteImages = async (rows) => {
+      const names = [...new Set(rows.map((i) => i.groupName))].join(', ');
+      if (await confirmRows(rows.length === 1 ? t('Delete image') : t('Delete images'), rows, (i) => i.name,
+        [mark('Delete the image {0}?'), mark('Delete these {0} images?')], t('The data stays in Res.RWM until the group {0} is compacted.', names))) {
+        await runBatch(rows, (i) => i.name, (i) => api('DELETE', `/api/images/${i.id}`), [mark('Image deleted.'), mark('{0} images deleted.')]);
+        reload();
       }
     };
 
-    await loadGroups();
+    await loadGroups(argument || undefined);
     await load();
+    if (action === 'add' && session.isAdmin) addImages();
+
   },
 };

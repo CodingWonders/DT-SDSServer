@@ -13,15 +13,15 @@
     <button class="nav-toggle" id="navToggle" aria-label="Show menu" hidden>&#9776;</button>
     <div class="brand">SDS Console</div>
     <div class="api-status" id="apiStatus"></div>
-    <!-- Signed in account; shown once sign in succeeds. -->
-    <div class="account" id="account" hidden>
-      <span id="accountName"></span>
-      <button class="small" id="signOut" type="button">Sign out</button>
-    </div>
+    <!-- Menu of the signed in account: language, colors, sign out (app.js). -->
+    <div class="account" id="account" hidden></div>
   </header>
 
   <!-- Sign-in screen: the console always starts here (app.js). -->
   <main class="signin" id="signin"></main>
+
+  <!-- Shown over the console after a while without input, until the same account signs in again. -->
+  <main class="signin" id="lock" hidden></main>
 
   <!-- The console itself, hidden until an authorized account is signed in. -->
   <div class="layout" id="layout" hidden>

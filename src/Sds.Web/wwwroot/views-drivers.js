@@ -1,19 +1,69 @@
 // Driver package and driver group views: everything under DRIVERS.
 
 import {
-  api, seg, query, upload, trackJob, jobResult,
-  h, toast, attempt, fmtBytes, fmtDate, badge, table, button, form, field,
-  openDialog, confirmDialog, showDialog, filterEditor, filterSummary,
+  api, seg, query, upload, trackJob, jobResult, session,
+  h, toast, attempt, fmtBytes, fmtDate, badge, button, form, field, lockFields,
+  openDialog, showDialog, filterEditor, filterSummary, grid, runBatch, confirmRows, allSettings, describeResult, acceptDrop,
 } from './lib.js';
+import { t, tv, mark } from './i18n.js';
 
 const ARCHITECTURES = ['x86', 'amd64', 'arm64'];
 const FILTER_TYPES = ['Manufacturer', 'Model', 'ChassisType', 'BiosVendor', 'BiosVersion', 'InstallImage', 'OsVersion', 'OsEdition', 'OsLanguage'];
 
-/** Splits "a, b, c" into ["a", "b", "c"] (empty input gives null). */
-const list = (text) => {
-  const items = (text || '').split(',').map((s) => s.trim()).filter(Boolean);
-  return items.length ? items : null;
-};
+/** Columns of a list of packages, shared by the packages page and the packages of a group. */
+const packageColumns = [
+  { label: mark('Name'), value: (p) => [p.displayName, h('div', { class: 'hint mono' }, p.folderName)] },
+  { label: 'INF', value: (p) => p.infName },
+  { label: mark('Class'), value: (p) => p.className ?? '' },
+  { label: mark('Provider'), value: (p) => p.provider ?? '' },
+  { label: mark('Version'), value: (p) => [p.version ?? '', p.driverDate ? h('div', { class: 'hint' }, p.driverDate) : null] },
+  { label: mark('Arch'), value: (p) => p.architecture },
+  { label: mark('HW ids'), value: (p) => p.hardwareIdCount },
+  { label: mark('Size'), value: (p) => fmtBytes(p.sizeBytes) },
+  { label: mark('Groups'), value: (p) => (p.groups || []).join(', ') },
+  { label: mark('State'), value: (p) => [
+    p.enabled ? badge(t('Enabled'), 'ok') : badge(t('Disabled'), 'warn'),
+    p.signed ? [' ', badge(t('Signed'))] : [' ', badge(t('Unsigned'), 'warn')],
+    p.bootCritical ? [' ', badge(t('Boot critical'))] : null] },
+];
+
+/** Properties of a package: name and state, its groups, hardware IDs and everything the API returns. */
+async function packageDialog(p, groups, saved) {
+  const full = await api('GET', `/api/drivers/${p.id}`);
+  const f = form([
+    { name: 'displayName', label: t('Name'), value: full.displayName, wide: true },
+    { name: 'enabled', label: t('Enable this driver package'), type: 'checkbox', value: full.enabled },
+  ]);
+  if (!session.isAdmin) lockFields(f);
+  const before = new Set(full.groups || []);
+  const checks = h('div', { class: 'checklist' }, groups.length
+    ? groups.map((g) => h('label', {}, h('input', { type: 'checkbox', value: g.name, checked: before.has(g.name), disabled: !session.isAdmin }), g.name))
+    : h('span', { class: 'hint' }, t('No driver groups.')));
+  await openDialog({
+    title: t('{0} Properties', full.displayName), wide: true, okText: session.isAdmin ? t('Save') : null, cancelText: session.isAdmin ? t('Cancel') : t('Close'),
+    body: h('div', { class: 'form-grid' }, f.fields.map((x) => x.el),
+      h('div', { class: 'wide' }, h('div', { class: 'hint' }, t('This driver package is a member of these driver groups:')), checks),
+      h('details', { class: 'wide' }, h('summary', {}, t('Hardware IDs this package installs drivers for ({0}):', full.hardwareIds?.length ?? 0)),
+        h('pre', { class: 'out' }, (full.hardwareIds || []).map((x) => `${x.hardwareId}${x.description ? `  (${x.description})` : ''}`).join('\n'))),
+      allSettings(full)),
+    onOk: async () => {
+      const v = f.values();
+      if (!v.displayName) throw new Error(t('Enter a name for the driver package.'));
+      await api('PATCH', `/api/drivers/${full.id}`, { body: v });
+      for (const c of checks.querySelectorAll('input')) {
+        if (c.checked !== before.has(c.value)) {
+          await api('POST', `/api/driver-groups/${seg(c.value)}/packages${c.checked ? '' : '/remove'}`, { body: { packageIds: [full.id] } });
+        }
+      }
+      toast(t('Driver package saved.'), 'ok');
+      saved();
+    },
+  });
+}
+
+/** Enables or disables packages. */
+const setEnabled = (rows, enabled) => runBatch(rows, (p) => p.displayName, (p) => api('PATCH', `/api/drivers/${p.id}`, { body: { enabled } }),
+  enabled ? [mark('Package enabled.'), mark('{0} packages enabled.')] : [mark('Package disabled.'), mark('{0} packages disabled.')]);
 
 // ---------------------------------------------------------------------------------------
 // Section 1: driver packages
@@ -21,139 +71,134 @@ const list = (text) => {
 
 export const driversView = {
   id: 'drivers',
-  title: 'Driver packages',
-  group: 'Drivers',
-  async render(root) {
+  title: mark('Driver packages'),
+  group: mark('Drivers'),
+  async render(root, { action } = {}) {
+    const any = { value: '', label: t('Any') };
     const filters = form([
-      { name: 'architecture', label: 'Architecture', type: 'select', options: [{ value: '', label: 'Any' }, ...ARCHITECTURES] },
-      { name: 'class', label: 'Class', placeholder: 'Net, SCSIAdapter...' },
-      { name: 'group', label: 'Driver group' },
-      { name: 'search', label: 'Search', placeholder: 'name, provider or hardware id' },
-      { name: 'enabled', label: 'Enabled', type: 'select', options: [{ value: '', label: 'Any' }, { value: 'true', label: 'Enabled' }, { value: 'false', label: 'Disabled' }] },
+      { name: 'architecture', label: t('Architecture'), type: 'select', options: [any, ...ARCHITECTURES] },
+      { name: 'class', label: t('Class'), placeholder: t('Net, SCSIAdapter...') },
+      { name: 'group', label: t('Driver group'), type: 'select', options: [any] },
+      { name: 'search', label: t('Search'), placeholder: t('Name, provider or hardware id') },
+      { name: 'enabled', label: t('State'), type: 'select', options: [any, { value: 'true', label: t('Enabled') }, { value: 'false', label: t('Disabled') }] },
     ]);
-    const host = h('div', {});
+    const list = grid({
+      key: (p) => String(p.id),
+      selected: [mark('Selected package'), mark('{0} selected packages')],
+      empty: t('No driver packages match.'),
+      onOpen: (p) => attempt(() => packageDialog(p, groups, load)),
+      columns: packageColumns,
+      actions: [
+        { label: mark('Properties'), single: true, run: ([p]) => attempt(() => packageDialog(p, groups, load)) },
+        { label: mark('Enable'), write: true, when: (p) => !p.enabled, run: (rows) => setEnabled(rows, true).then(load) },
+        { label: mark('Disable'), write: true, when: (p) => p.enabled, run: (rows) => setEnabled(rows, false).then(load) },
+        { label: mark('Add to group'), write: true, run: (rows) => addToGroup(rows) },
+        { label: mark('Delete'), write: true, kind: 'danger', run: (rows) => remove(rows) },
+      ],
+    });
     root.append(
-      h('h1', {}, 'Driver packages'),
-      h('p', { class: 'lead' }, 'One package per INF and architecture, stored in DRIVERS\\<drvname>_<arch>_{GUID}.'),
+      h('h1', {}, t('Driver packages')),
       h('div', { class: 'panel' }, filters.el),
-      h('div', { class: 'toolbar' }, button('Import drivers', () => importDrivers(), 'primary'), button('Apply filters', () => load(), '')),
-      host);
+      h('div', { class: 'toolbar' }, session.isAdmin ? button(t('Add drivers'), () => importDrivers(), 'primary') : null, button(t('Apply filters'), () => load(), '')),
+      list.el);
+    if (session.isAdmin) acceptDrop(root, ['.zip'], (file) => importDrivers(file));
 
     let groups = [];
 
     const load = async () => {
       groups = (await attempt(() => api('GET', '/api/driver-groups'))) ?? [];
+      const select = filters.get('group').input;
+      const current = select.value;
+      select.replaceChildren(h('option', { value: '' }, t('Any')), ...groups.map((g) => h('option', { value: g.name }, g.name)));
+      select.value = groups.some((g) => g.name === current) ? current : '';
       const packages = await attempt(() => api('GET', `/api/drivers${query(filters.values())}`));
-      if (!packages) return;
-      host.replaceChildren(table([
-        { label: 'Name', value: (p) => [p.displayName, h('div', { class: 'hint mono' }, p.folderName)] },
-        { label: 'INF', value: (p) => p.infName },
-        { label: 'Class', value: (p) => p.className ?? '' },
-        { label: 'Provider', value: (p) => p.provider ?? '' },
-        { label: 'Version', value: (p) => [p.version ?? '', p.driverDate ? h('div', { class: 'hint' }, p.driverDate) : null] },
-        { label: 'Arch', value: (p) => p.architecture },
-        { label: 'HW ids', value: (p) => p.hardwareIdCount },
-        { label: 'Size', value: (p) => fmtBytes(p.sizeBytes) },
-        { label: 'Groups', value: (p) => (p.groups || []).join(', ') },
-        { label: 'State', value: (p) => [
-          p.enabled ? badge('Enabled', 'ok') : badge('Disabled', 'warn'),
-          p.signed ? [' ', badge('Signed')] : [' ', badge('Unsigned', 'warn')],
-          p.bootCritical ? [' ', badge('Boot critical')] : null] },
-      ], packages, {
-        empty: 'No driver packages match.',
-        actions: (p) => [
-          button('Details', () => attempt(async () => showDialog(p.displayName, await api('GET', `/api/drivers/${p.id}`)))),
-          button('Rename', () => rename(p)),
-          button(p.enabled ? 'Disable' : 'Enable', () => attempt(() => api('PATCH', `/api/drivers/${p.id}`, { body: { enabled: !p.enabled } })).then(load)),
-          button('Add to group', () => addToGroup(p)),
-          button('Delete', () => remove(p)),
-        ],
-      }));
+      if (packages) list.show(packages);
     };
 
     // Import from a server folder, INF or ZIP, or from an uploaded ZIP.
-    const importDrivers = () => {
+    const importDrivers = (dropped) => {
       const f = form([
-        { name: 'sourcePath', label: 'Folder, INF or ZIP on the server', placeholder: 'D:\\drivers\\nic', wide: true },
-        { name: 'file', label: 'or upload a ZIP from this browser', type: 'file', accept: '.zip', wide: true },
-        { name: 'architectures', label: 'Architectures (comma separated, empty for all)', placeholder: 'amd64, arm64' },
-        { name: 'enabled', label: 'Enabled', type: 'checkbox', value: true },
+        { name: 'sourcePath', label: t('Path of a folder (with its subfolders), an INF file or a ZIP file, as the server sees it'), placeholder: 'D:\\drivers\\nic', wide: true },
+        { name: 'file', label: t('or a ZIP file on this computer (uploaded)'), type: 'file', accept: '.zip', wide: true },
+        { name: 'enabled', label: t('Enable the drivers'), type: 'checkbox', value: true, wide: true },
       ]);
-      const groupChecks = h('div', { class: 'checklist wide' },
-        groups.length ? groups.map((g) => h('label', {}, h('input', { type: 'checkbox', value: g.name }), g.name)) : h('span', { class: 'hint' }, 'No driver groups yet.'));
-      const status = h('div', { class: 'hint wide' });
+      f.get('file').input.addEventListener('change', () => { dropped = null; status.textContent = ''; });
+      const archChecks = h('div', { class: 'checklist row' }, ARCHITECTURES.map((a) => h('label', {}, h('input', { type: 'checkbox', value: a, checked: true }), a)));
+      const groupChecks = h('div', { class: 'checklist' }, groups.map((g) => h('label', {}, h('input', { type: 'checkbox', value: g.name }), g.enabled ? g.name : t('{0} (disabled)', g.name))));
+      const newGroup = field({ name: 'newGroup', label: t('Create a group for them. Each computer gets the drivers that match its hardware:'), placeholder: t('Name'), wide: true });
+      const status = h('div', { class: 'hint wide' }, dropped?.name);
+      let uploaded = null;
+      const picked = (el) => [...el.querySelectorAll('input:checked')].map((c) => c.value);
 
       openDialog({
-        title: 'Import driver packages', okText: 'Import', wide: true,
-        body: h('div', { class: 'form-grid' }, f.el, h('div', { class: 'wide' }, h('div', { class: 'hint' }, 'Add to driver groups'), groupChecks), status),
+        title: t('Add drivers'), okText: t('Add'), wide: true,
+        body: h('div', { class: 'form-grid' }, f.fields.map((x) => x.el), status,
+          h('div', { class: 'wide' }, h('div', { class: 'hint' }, t('Only these architectures:')), archChecks),
+          h('div', { class: 'wide' }, h('div', { class: 'hint' }, t('Add the drivers to these driver groups:')), groupChecks), newGroup.el),
         onOk: async () => {
           const v = f.values();
-          let uploadId = null;
-          if (v.file) {
-            const up = await upload(v.file, (_, text) => { status.textContent = text; });
-            uploadId = up.uploadId;
-          } else if (!v.sourcePath) {
-            throw new Error('Enter a server path or choose a ZIP file.');
+          const file = v.file ?? dropped;
+          if (!file && !v.sourcePath) throw new Error(t('Enter a server path or choose a file.'));
+          const architectures = picked(archChecks);
+          if (architectures.length === 0) throw new Error(t('Select at least one architecture.'));
+          if (file && uploaded?.file !== file) {
+            uploaded = { file, ...(await upload(file, (_, text) => { status.textContent = text; })) };
+          }
+          const driverGroups = picked(groupChecks);
+          const created = newGroup.get();
+          if (created) {
+            if (!groups.some((g) => g.name.toLowerCase() === created.toLowerCase())) {
+              await api('POST', '/api/driver-groups', { body: { name: created, enabled: true, applicability: 'Matching', filters: [] } });
+              groups = await api('GET', '/api/driver-groups');
+            }
+            if (!driverGroups.includes(created)) driverGroups.push(created);
           }
           const body = {
-            sourcePath: uploadId ? null : v.sourcePath,
-            architectures: list(v.architectures),
-            driverGroups: [...groupChecks.querySelectorAll('input:checked')].map((c) => c.value),
+            sourcePath: file ? null : v.sourcePath,
+            architectures: architectures.length === ARCHITECTURES.length ? null : architectures,
+            driverGroups,
             enabled: v.enabled,
           };
-          const job = await api('POST', `/api/drivers/import${query({ uploadId })}`, { body });
+          const job = await api('POST', `/api/drivers/import${query({ uploadId: file ? uploaded.uploadId : null })}`, { body });
           trackJob(job, {
             onDone: (j) => {
               const r = jobResult(j);
-              if (r) {
-                showDialog('Driver import result', {
-                  imported: r.imported.map((p) => `${p.folderName} (${p.displayName})`),
-                  duplicates: r.duplicates.map((p) => p.folderName),
-                  skipped: r.skipped,
-                });
-              }
+              if (r) showDialog(t('Add drivers'), describeResult(r));
               load();
             },
           });
-        },
-      });
-    };
-
-    const rename = (p) => {
-      const name = field({ name: 'displayName', label: 'Display name', value: p.displayName, wide: true });
-      openDialog({
-        title: 'Rename driver package', body: h('div', { class: 'form-grid' }, name.el), okText: 'Save',
-        onOk: async () => {
-          await api('PATCH', `/api/drivers/${p.id}`, { body: { displayName: name.get() } });
           load();
         },
       });
     };
 
-    const addToGroup = (p) => {
+    const addToGroup = (rows) => {
       if (groups.length === 0) {
-        toast('Create a driver group first.', 'error');
+        toast(t('Create a driver group first.'), 'error');
         return;
       }
-      const g = field({ name: 'group', label: 'Driver group', type: 'select', options: groups.map((x) => x.name) });
+      const g = field({ name: 'group', label: t('Driver group'), type: 'select', options: groups.map((x) => x.name) });
       openDialog({
-        title: `Add ${p.displayName} to a group`, body: h('div', { class: 'form-grid' }, g.el), okText: 'Add',
+        title: rows.length === 1 ? t('Add {0} to a group', rows[0].displayName) : t('Add {0} packages to a group', rows.length),
+        body: h('div', { class: 'form-grid' }, g.el), okText: t('Add'),
         onOk: async () => {
-          await api('POST', `/api/driver-groups/${seg(g.get())}/packages`, { body: { packageIds: [p.id] } });
-          toast('Added', 'ok');
+          await api('POST', `/api/driver-groups/${seg(g.get())}/packages`, { body: { packageIds: rows.map((p) => p.id) } });
+          toast(t('Packages added to the group.'), 'ok');
           load();
         },
       });
     };
 
-    const remove = async (p) => {
-      if (await confirmDialog('Delete driver package', `Delete ${p.folderName} and its folder?`)) {
-        await attempt(() => api('DELETE', `/api/drivers/${p.id}`));
+    const remove = async (rows) => {
+      if (await confirmRows(rows.length === 1 ? t('Delete driver package') : t('Delete driver packages'), rows, (p) => p.displayName,
+        [mark('Delete the package {0}?'), mark('Delete these {0} packages?')], rows.length === 1 ? t('Its folder is deleted too.') : t('Their folders are deleted too.'))) {
+        await runBatch(rows, (p) => p.displayName, (p) => api('DELETE', `/api/drivers/${p.id}`), [mark('Package deleted.'), mark('{0} packages deleted.')]);
         load();
       }
     };
 
     await load();
+    if (action === 'add' && session.isAdmin) importDrivers();
   },
 };
 
@@ -163,47 +208,50 @@ export const driversView = {
 
 export const driverGroupsView = {
   id: 'driver-groups',
-  title: 'Driver groups',
-  group: 'Drivers',
+  title: mark('Driver groups'),
+  group: mark('Drivers'),
   async render(root) {
-    const host = h('div', {});
+    const list = grid({
+      key: (g) => g.name,
+      selected: [mark('Selected group'), mark('{0} selected groups')],
+      empty: t('No driver groups.'),
+      onOpen: (g) => packages(g),
+      columns: [
+        { label: mark('Name'), value: (g) => [g.name, g.description ? h('div', { class: 'hint' }, g.description) : null] },
+        { label: mark('State'), value: (g) => (g.enabled ? badge(t('Enabled'), 'ok') : badge(t('Disabled'), 'warn')) },
+        { label: mark('Applicability'), value: (g) => tv('DriverApplicability', g.applicability) },
+        { label: mark('Filters'), value: (g) => filterSummary(g.filters) },
+        { label: mark('Packages'), value: (g) => g.packageCount },
+        { label: mark('Created'), value: (g) => fmtDate(g.createdUtc) },
+      ],
+      actions: [
+        { label: mark('Show packages'), single: true, run: ([g]) => packages(g) },
+        { label: mark('Edit'), single: true, write: true, run: ([g]) => edit(g) },
+        { label: mark('Delete'), write: true, kind: 'danger', run: (rows) => remove(rows) },
+      ],
+    });
     root.append(
-      h('h1', {}, 'Driver groups'),
-      h('p', { class: 'lead' }, 'Groups decide which packages a client receives, with WDS style filters and applicability.'),
-      h('div', { class: 'toolbar' }, button('New group', () => edit(null), 'primary'), button('Refresh', () => load(), '')),
-      host);
+      h('h1', {}, t('Driver groups')),
+      h('p', { class: 'lead' }, t('Groups decide which packages a client receives, with WDS style filters and applicability.')),
+      h('div', { class: 'toolbar' }, session.isAdmin ? button(t('New group'), () => edit(null), 'primary') : null, button(t('Refresh'), () => load(), '')),
+      list.el);
 
     const load = async () => {
       const groups = await attempt(() => api('GET', '/api/driver-groups'));
-      if (!groups) return;
-      host.replaceChildren(table([
-        { label: 'Name', value: (g) => [g.name, g.description ? h('div', { class: 'hint' }, g.description) : null] },
-        { label: 'Enabled', value: (g) => (g.enabled ? badge('Enabled', 'ok') : badge('Disabled', 'warn')) },
-        { label: 'Applicability', value: (g) => g.applicability },
-        { label: 'Filters', value: (g) => filterSummary(g.filters) },
-        { label: 'Packages', value: (g) => g.packageCount },
-        { label: 'Created', value: (g) => fmtDate(g.createdUtc) },
-      ], groups, {
-        empty: 'No driver groups.',
-        actions: (g) => [
-          button('Edit', () => edit(g)),
-          button('Packages', () => packages(g)),
-          button('Delete', () => remove(g)),
-        ],
-      }));
+      if (groups) list.show(groups);
     };
 
     const edit = (g) => {
       const f = form([
-        { name: 'name', label: 'Name', value: g?.name },
-        { name: 'description', label: 'Description', value: g?.description },
-        { name: 'applicability', label: 'Applicability', type: 'select', options: ['Matching', 'All'], value: g?.applicability ?? 'Matching' },
-        { name: 'enabled', label: 'Enabled', type: 'checkbox', value: g?.enabled ?? true },
+        { name: 'name', label: t('Name'), value: g?.name },
+        { name: 'description', label: t('Description'), value: g?.description },
+        { name: 'applicability', label: t('Applies to'), type: 'select', options: [{ value: 'Matching', label: t('Clients that match the filters') }, { value: 'All', label: t('All clients') }], value: g?.applicability ?? 'Matching' },
+        { name: 'enabled', label: t('Enabled'), type: 'checkbox', value: g?.enabled ?? true },
       ]);
-      const filters = filterEditor(g?.filters, FILTER_TYPES, 'Filters (all must match for the group to apply)');
+      const filters = filterEditor(g?.filters, FILTER_TYPES, t('The client must match every filter. Separate values with commas.'));
       openDialog({
-        title: g ? `Edit ${g.name}` : 'New driver group', okText: 'Save', wide: true,
-        body: h('div', { class: 'form-grid' }, f.el, filters.el),
+        title: g ? t('Edit {0}', g.name) : t('New driver group'), okText: t('Save'), wide: true,
+        body: h('div', { class: 'form-grid' }, f.fields.map((x) => x.el), filters.el),
         onOk: async () => {
           const body = { ...f.values(), filters: filters.read() };
           if (g) {
@@ -211,7 +259,7 @@ export const driverGroupsView = {
           } else {
             await api('POST', '/api/driver-groups', { body });
           }
-          toast('Driver group saved', 'ok');
+          toast(t('Driver group saved.'), 'ok');
           load();
         },
       });
@@ -225,34 +273,34 @@ export const driverGroupsView = {
       ]);
       if (!members || !all) return;
       const memberIds = new Set(members.map((p) => p.id));
-      const label = (p) => `${p.displayName} (${p.architecture}, ${p.infName})`;
-
-      const current = h('div', { class: 'checklist' }, members.length
-        ? members.map((p) => h('label', {}, h('input', { type: 'checkbox', value: p.id }), label(p)))
-        : h('span', { class: 'hint' }, 'No packages.'));
       const others = all.filter((p) => !memberIds.has(p.id));
-      const candidates = h('div', { class: 'checklist' }, others.length
-        ? others.map((p) => h('label', {}, h('input', { type: 'checkbox', value: p.id }), label(p)))
-        : h('span', { class: 'hint' }, 'Every package is already in the group.'));
+      const label = (p) => `${p.displayName} (${p.architecture}, ${p.infName})`;
+      const checks = (rows, empty) => h('div', { class: 'checklist' }, rows.length
+        ? rows.map((p) => h('label', {}, session.isAdmin ? h('input', { type: 'checkbox', value: p.id }) : null, label(p)))
+        : h('span', { class: 'hint' }, empty));
+      const current = checks(members, t('No packages in this group. Use "Add packages" to add some.'));
+      const candidates = checks(others, t('Every driver package is already in this group.'));
 
       openDialog({
-        title: `Packages of ${g.name}`, okText: 'Apply', wide: true,
-        body: h('div', {}, h('h2', {}, 'Tick to remove'), current, h('h2', {}, 'Tick to add'), candidates),
+        title: `${t('Driver group')}: ${g.name}`, wide: true, okText: session.isAdmin ? t('Apply') : null, cancelText: session.isAdmin ? t('Cancel') : t('Close'),
+        body: h('div', {}, h('h2', {}, session.isAdmin ? t('Remove from group') : t('Packages')), current,
+          session.isAdmin ? [h('h2', {}, t('Add packages')), candidates] : null),
         onOk: async () => {
           const ids = (el) => [...el.querySelectorAll('input:checked')].map((c) => c.value);
           const toRemove = ids(current);
           const toAdd = ids(candidates);
           if (toRemove.length) await api('POST', `/api/driver-groups/${seg(g.name)}/packages/remove`, { body: { packageIds: toRemove } });
           if (toAdd.length) await api('POST', `/api/driver-groups/${seg(g.name)}/packages`, { body: { packageIds: toAdd } });
-          toast('Membership updated', 'ok');
+          toast(t('Driver group saved.'), 'ok');
           load();
         },
       });
     };
 
-    const remove = async (g) => {
-      if (await confirmDialog('Delete driver group', `Delete ${g.name}? Its packages are kept.`)) {
-        await attempt(() => api('DELETE', `/api/driver-groups/${seg(g.name)}`));
+    const remove = async (rows) => {
+      if (await confirmRows(rows.length === 1 ? t('Delete driver group') : t('Delete driver groups'), rows, (g) => g.name,
+        [mark('Delete the group {0}?'), mark('Delete these {0} groups?')], rows.length === 1 ? t('Its packages are kept.') : t('Their packages are kept.'))) {
+        await runBatch(rows, (g) => g.name, (g) => api('DELETE', `/api/driver-groups/${seg(g.name)}`), [mark('Group deleted.'), mark('{0} groups deleted.')]);
         load();
       }
     };
