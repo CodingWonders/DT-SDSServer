@@ -11,6 +11,7 @@ using Sds.Core.Maintenance;
 using Sds.Core.Multicast;
 using Sds.Core.Settings;
 using Sds.Core.Storage;
+using Sds.Core.Wds;
 using Sds.Data;
 using Sds.DirectoryServices;
 
@@ -56,6 +57,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ClientLogService>();
         services.AddSingleton<Reconciler>();
         services.AddSingleton<ExportCleaner>();
+        services.AddSingleton<IWdsServer, WdsReader>();
+        services.AddSingleton<WdsMigrationService>();
 
         // Order matters: StartupService must finish before jobs and maintenance run. Hosted
         // services stop in reverse order, so StartupService also stops last, which is when it

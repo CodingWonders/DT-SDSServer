@@ -1,6 +1,6 @@
 # Server
 
-`/api/server`: server information, run time policy, reconciliation and the server wide client unattend. Source: `src/Sds.Server/Controllers/ServerControllers.cs`.
+`/api/server`: server information, run time policy, reconciliation, the server wide client unattend and migration from WDS. Source: `src/Sds.Server/Controllers/ServerControllers.cs` and `WdsController.cs`.
 
 ## GET /api/server
 
@@ -112,3 +112,41 @@ Invoke-RestMethod "$api/server/client-unattend/amd64" -Method Put -UseDefaultCre
 ## DELETE /api/server/client-unattend/{architecture}
 
 Removes the server wide client unattend of an architecture. **Admin**. Response `204`, also when none was set.
+
+## GET /api/server/wds
+
+Whether the SDS server machine is also a WDS server. **Reader**.
+
+Response `200`: `{ "installed": true, "running": true }`. A migration needs `running`.
+
+## GET /api/server/wds/inventory
+
+Everything the migration from WDS can carry over: server settings, client unattend files, image groups with their images, filters and permissions, boot images, driver groups and packages, prestaged devices and multicast transmissions. **Admin**, because unattend files may hold passwords. WDS is only read. This can take a minute.
+
+Response `200`: `WdsInventory` (see `src/Sds.Core/Wds/WdsModels.cs`). What could not be read is listed in `warnings`. `409` when WDS is not running or not configured.
+
+Driver packages carry `infPath`, a path on the server: pass it as `sourcePath` to [POST /api/drivers/import](drivers.md).
+
+## POST /api/server/wds/image-groups/{name}/copy
+
+Copies a WDS image group to `IMAGES` and registers its images. **Admin**. Response `202` with a [job](uploads-and-jobs.md) of type `CopyWdsImageGroup`; its result is `{ group, images, bytes, warnings }`. A failed copy is removed.
+
+```json
+{ "images": ["install.wim"] }
+```
+
+`images` lists the metadata WIM files to copy. `Res.RWM` is copied whole; [compact](image-groups.md) the group afterwards when images were left out. `404` when WDS has no such group, `409` when SDS already has one or WDS is not running.
+
+## POST /api/server/wds/boot-image
+
+Makes a WDS boot image the boot image SharpPXE serves (`winpe\boot.wim`). The previous one is kept as `boot.wim.bak`. **Admin**. Response `202` with a job of type `CopyWdsBootImage`.
+
+```json
+{ "architecture": "x64", "fileName": "boot.wim" }
+```
+
+## POST /api/server/wds/stop
+
+Stops the WDS service, sets it to Disabled, and restarts SharpPXE when it runs as a service so it can use the PXE ports. WDS data is left in place. **Admin**.
+
+Response `200`: `{ "pxeServerRestarted": true }`, with `warning` when SharpPXE could not be restarted.
