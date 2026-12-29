@@ -36,6 +36,29 @@ Returns the run time policy. **Reader**.
 
 Response `200`: [ServerSettings](../reference/server-settings.md).
 
+## GET /api/changes
+
+Waits until data changes, so that a management client can keep its lists up to date without polling. **Reader**. Source: `src/Sds.Server/Controllers/ChangesController.cs`.
+
+| Query | Default | Notes |
+|---|---|---|
+| `since` | none | `token` of the previous answer. Without one, or with one from before a restart of the server, the answer comes at once with `all` set |
+| `wait` | 20 | Longest wait in seconds, 0 to 60 |
+
+Response `200`: `{ "token": "4f0c2a9be1d7-42", "all": false, "changed": ["images", "imageGroups"] }`. `changed` is empty when the wait ended without a change. Changes made between two requests are not lost: they are in the next answer.
+
+| Topic | Read again |
+|---|---|
+| `imageGroups`, `images` | Image groups, images |
+| `drivers`, `driverGroups` | Driver packages, driver groups |
+| `computers`, `pendingDevices` | Known computers, pending devices |
+| `multicast` | Transmissions and their clients |
+| `jobs` | Jobs. A running job changes about once a second |
+| `clientLogs` | Client logs |
+| `settings` | Server settings, server wide client unattend files |
+
+`503` means that the server is stopping.
+
 ## GET /api/web-console
 
 Whether the Web Console is turned on (`webConsoleEnabled` in the [server settings](../reference/server-settings.md)). **Anonymous**: the console host asks it without credentials. Source: `src/Sds.Server/Controllers/WebConsoleController.cs`.

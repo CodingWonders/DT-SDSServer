@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Sds.Core.Changes;
 using Sds.Core.Computers;
 using Sds.Core.Drivers;
 using Sds.Core.Images;
@@ -29,6 +30,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ShareBootstrapper>();
         services.AddSingleton<Networking.FirewallConfigurator>();
 
+        // Clients wait for changes instead of polling (GET /api/changes).
+        services.AddSingleton<ChangeFeed>();
+        services.AddSingleton<ChangeInterceptor>();
+
         // Database: a factory so singleton services and background jobs can open short lived
         // contexts. The connection string points at %ProgramData%\SDS\sds.db by default.
         services.AddDbContextFactory<SdsDbContext>((sp, o) =>
@@ -36,6 +41,7 @@ public static class ServiceCollectionExtensions
             var layout = sp.GetRequiredService<ShareLayout>();
             Directory.CreateDirectory(layout.DataDirectory);
             o.UseSqlite($"Data Source={layout.DatabasePath};Cache=Shared;Default Timeout=30");
+            o.AddInterceptors(sp.GetRequiredService<ChangeInterceptor>());
         });
 
         // Directory provider: Active Directory when enabled, otherwise local only.
