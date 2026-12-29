@@ -392,7 +392,6 @@
  "Root": "Raiz",
  "Images share": "Partilha de imagens",
  "Drivers share": "Partilha de controladores",
- "{0}  (not shared)": "{0}  (não partilhada)",
  "Data directory": "Diretório de dados",
  "Disabled (local database only)": "Desativado (apenas base de dados local)",
  "Recent jobs": "Trabalhos recentes",

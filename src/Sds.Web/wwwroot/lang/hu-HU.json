@@ -391,7 +391,6 @@
  "Root": "Gyökér",
  "Images share": "Rendszerkép-megosztás",
  "Drivers share": "Illesztőmegosztás",
- "{0}  (not shared)": "{0}  (nincs megosztva)",
  "Data directory": "Adatkönyvtár",
  "Disabled (local database only)": "Letiltva (csak helyi adatbázis)",
  "Recent jobs": "Legutóbbi feladatok",

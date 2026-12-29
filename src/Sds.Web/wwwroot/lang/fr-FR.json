@@ -385,7 +385,6 @@
  "Root": "Racine",
  "Images share": "Partage d'images",
  "Drivers share": "Partage de pilotes",
- "{0}  (not shared)": "{0}  (non partagé)",
  "Data directory": "Répertoire de données",
  "Disabled (local database only)": "Désactivé (base de données locale uniquement)",
  "Recent jobs": "Tâches récentes",

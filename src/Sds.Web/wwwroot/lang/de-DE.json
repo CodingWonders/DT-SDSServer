@@ -383,7 +383,6 @@
  "Root": "Stamm",
  "Images share": "Imagefreigabe",
  "Drivers share": "Treiberfreigabe",
- "{0}  (not shared)": "{0}  (nicht freigegeben)",
  "Data directory": "Datenverzeichnis",
  "Disabled (local database only)": "Deaktiviert (nur lokale Datenbank)",
  "Recent jobs": "Letzte Aufträge",

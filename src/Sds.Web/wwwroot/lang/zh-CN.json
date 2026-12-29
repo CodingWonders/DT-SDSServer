@@ -393,7 +393,6 @@
  "Root": "根目录",
  "Images share": "映像共享",
  "Drivers share": "驱动程序共享",
- "{0}  (not shared)": "{0}  （未共享）",
  "Data directory": "数据目录",
  "Disabled (local database only)": "已禁用（仅本地数据库）",
  "Recent jobs": "最近的作业",

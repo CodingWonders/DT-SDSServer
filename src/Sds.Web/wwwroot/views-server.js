@@ -76,7 +76,7 @@ export const overviewView = {
           h('dt', {}, t('Root')), h('dd', { class: 'mono' }, info.root),
           h('dt', {}, t('Images share')), h('dd', { class: 'mono' }, info.shares?.images ?? ''),
           h('dt', {}, t('Drivers share')), h('dd', { class: 'mono' }, info.shares?.drivers ?? ''),
-          h('dt', {}, 'PXECORE'), h('dd', { class: 'mono' }, t('{0}  (not shared)', info.folders?.pxeCore ?? '')),
+          h('dt', {}, 'PXECORE'), h('dd', { class: 'mono' }, info.folders?.pxeCore ?? ''),
           h('dt', {}, t('Data directory')), h('dd', { class: 'mono' }, info.dataDirectory),
           h('dt', {}, 'Active Directory'), h('dd', {}, info.activeDirectory ? t('Enabled') : t('Disabled (local database only)')))),
       h('h2', {}, t('Recent jobs')),

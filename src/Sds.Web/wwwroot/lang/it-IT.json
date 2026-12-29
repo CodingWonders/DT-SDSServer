@@ -386,7 +386,6 @@
  "Root": "Radice",
  "Images share": "Condivisione immagini",
  "Drivers share": "Condivisione driver",
- "{0}  (not shared)": "{0}  (non condivisa)",
  "Data directory": "Directory dati",
  "Disabled (local database only)": "Disabilitato (solo database locale)",
  "Recent jobs": "Processi recenti",

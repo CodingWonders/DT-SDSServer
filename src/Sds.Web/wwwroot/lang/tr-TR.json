@@ -394,7 +394,6 @@
  "Root": "Kök",
  "Images share": "Görüntü paylaşımı",
  "Drivers share": "Sürücü paylaşımı",
- "{0}  (not shared)": "{0}  (paylaşılmıyor)",
  "Data directory": "Veri dizini",
  "Disabled (local database only)": "Devre dışı (yalnızca yerel veritabanı)",
  "Recent jobs": "Son işler",
