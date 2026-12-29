@@ -17,6 +17,8 @@
 //      SdsApiScheme "auto" (the default) that address uses HTTPS on SdsApiHttpsPort when the
 //      server listens there (it does once its certificate is installed), else HTTP on
 //      SdsApiPort.
+//      The same server says whether the console is turned on (ConsoleSwitch). While it is off,
+//      every request gets a short notice instead of the console.
 //   3. Serve /config.js with that value so the browser knows the API address.
 //   4. Serve wwwroot (index.html, app.js, app.css).
 
@@ -92,6 +94,15 @@ var apiScheme = (app.Configuration["SdsApiScheme"] ?? "auto").Trim().ToLowerInva
 var apiPort = app.Configuration.GetValue("SdsApiPort", 8350);
 var apiHttpsPort = app.Configuration.GetValue("SdsApiHttpsPort", 8352);
 var httpsProbe = new LoopbackPortProbe(apiHttpsPort);
+
+// The console is turned on and off in the settings of the server. This process asks over HTTP on
+// the same machine first, which has no certificate to deal with.
+var apiAddresses = !string.IsNullOrEmpty(configuredApiUrl)
+    ? new[] { configuredApiUrl }
+    : [$"http://localhost:{apiPort}", $"https://localhost:{apiHttpsPort}"];
+var consoleSwitch = new ConsoleSwitch(apiAddresses, Path.Combine(app.Environment.WebRootPath ?? AppContext.BaseDirectory, "lang"));
+app.Lifetime.ApplicationStopped.Register(consoleSwitch.Dispose);
+app.Use(consoleSwitch.InvokeAsync);
 
 // Step 3: tiny script read by index.html before app.js. JsonSerializer escapes the value, so
 // neither a configured URL nor a Host header can break out of the string literal.

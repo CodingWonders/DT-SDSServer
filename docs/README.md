@@ -56,6 +56,7 @@ Role: **Admin** = `SdsAdmin` policy, **Reader** = `SdsReader` policy, **User** =
 | GET | `/api/server` | Reader | Server status and statistics |
 | GET | `/api/server/settings` | Reader | Server policy settings |
 | PUT | `/api/server/settings` | Admin | Replace server policy settings |
+| GET | `/api/web-console` | Anonymous | Whether the Web Console is turned on |
 | POST | `/api/server/reconcile` | Admin | Database and share consistency pass |
 | GET | `/api/server/client-unattend/{architecture}` | Reader | Server wide client unattend |
 | PUT | `/api/server/client-unattend/{architecture}` | Admin | Set server wide client unattend |

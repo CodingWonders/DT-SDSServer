@@ -54,6 +54,12 @@ Source: `src/Sds.Core/Settings/ServerSettings.cs`, validation in `src/Sds.Core/S
 
 The address range must be IPv4 multicast (224.0.0.0/4). Each active transmission takes one address and three ports from the ranges. Settings apply to transmissions that start after the change (see [Multicast](../api/multicast.md)).
 
+## Web Console
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `webConsoleEnabled` | bool | true | Turns the Web Console on or off. While it is off, the console host shows a short notice instead of the console, the API answers `403` to requests whose origin is on port `Sds:ConsolePort`, and SDS Manager does not start the console on the server. It can be turned on again with SDS Manager or any other API client. |
+
 ## Example
 
 ```json
@@ -82,6 +88,7 @@ The address range must be IPv4 multicast (224.0.0.0/4). Each active transmission
   "multicastSlowClientThresholdKbps": 0,
   "multicastFallbackToUnicast": true,
   "multicastMaxRateKbps": 12500,
-  "multicastTimeToLive": 1
+  "multicastTimeToLive": 1,
+  "webConsoleEnabled": true
 }
 ```

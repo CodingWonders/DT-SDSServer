@@ -36,6 +36,12 @@ Returns the run time policy. **Reader**.
 
 Response `200`: [ServerSettings](../reference/server-settings.md).
 
+## GET /api/web-console
+
+Whether the Web Console is turned on (`webConsoleEnabled` in the [server settings](../reference/server-settings.md)). **Anonymous**: the console host asks it without credentials. Source: `src/Sds.Server/Controllers/WebConsoleController.cs`.
+
+Response `200`: `{ "enabled": true }`.
+
 ## PUT /api/server/settings
 
 Replaces the run time policy. **Admin**. Send the whole object: missing fields take their default value.

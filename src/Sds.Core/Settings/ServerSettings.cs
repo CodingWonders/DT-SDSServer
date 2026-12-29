@@ -129,4 +129,7 @@ public sealed record ServerSettings
 
     /// <summary>Multicast: IP time to live of multicast packets (1 keeps them on the local subnet).</summary>
     public int MulticastTimeToLive { get; init; } = 1;
+
+    /// <summary>Whether the Web Console may be used. Off, it shows a notice and the API refuses its requests.</summary>
+    public bool WebConsoleEnabled { get; init; } = true;
 }

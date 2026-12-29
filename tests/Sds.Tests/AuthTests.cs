@@ -34,6 +34,53 @@ public sealed class TestCredentialValidator : ICredentialValidator
 /// <summary>Sign-in scenarios: Windows identity report and password sessions.</summary>
 public class AuthTests(SdsFactory factory) : IClassFixture<SdsFactory>
 {
+    /// <summary>Off, the web console is refused, and other clients can still turn it on again.</summary>
+    [Fact]
+    public async Task Web_console_can_be_turned_off_and_on()
+    {
+        using var client = factory.CreateClient();
+        async Task<System.Net.HttpStatusCode> SendAsync(HttpMethod method, string path, string? origin, object? body = null)
+        {
+            using var request = new HttpRequestMessage(method, path);
+            request.Headers.Add("X-Test-User", "admin");
+            if (origin is not null)
+            {
+                request.Headers.Add("Origin", origin);
+            }
+
+            request.Content = body is null ? null : System.Net.Http.Json.JsonContent.Create(body);
+            using var response = await client.SendAsync(request);
+            if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            {
+                Assert.Contains("turned off", await response.Content.ReadAsStringAsync());
+                Assert.Equal(origin, Assert.Single(response.Headers.GetValues("Access-Control-Allow-Origin")));
+            }
+
+            return response.StatusCode;
+        }
+
+        const string Settings = "/api/server/settings";
+        const string Console = "http://localhost:8351";
+        const System.Net.HttpStatusCode Ok = System.Net.HttpStatusCode.OK;
+        Assert.Contains("true", await client.GetStringAsync("/api/web-console"));
+        Assert.Equal(Ok, await SendAsync(HttpMethod.Get, Settings, Console));
+
+        Assert.Equal(Ok, await SendAsync(HttpMethod.Put, Settings, Console, new { webConsoleEnabled = false }));
+        try
+        {
+            Assert.Contains("false", await client.GetStringAsync("/api/web-console"));
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, await SendAsync(HttpMethod.Get, Settings, Console));
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, await SendAsync(HttpMethod.Put, Settings, Console, new { webConsoleEnabled = true }));
+            Assert.Equal(Ok, await SendAsync(HttpMethod.Get, Settings, null));
+        }
+        finally
+        {
+            Assert.Equal(Ok, await SendAsync(HttpMethod.Put, Settings, null, new { webConsoleEnabled = true }));
+        }
+
+        Assert.Equal(Ok, await SendAsync(HttpMethod.Get, Settings, Console));
+    }
+
     /// <summary>Client with a cookie container (the factory default), optionally a test Windows user.</summary>
     private HttpClient Client(string? windowsUser = null)
     {

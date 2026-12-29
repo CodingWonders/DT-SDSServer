@@ -136,6 +136,9 @@ const SETTINGS = [
     { name: 'multicastTimeToLive', label: mark('Time to live (1 = local subnet)'), type: 'number' },
     { name: 'multicastFallbackToUnicast', label: mark('Fall back to unicast'), type: 'checkbox' },
   ]],
+  [mark('Web console'), [
+    { name: 'webConsoleEnabled', label: mark('Web console enabled'), type: 'checkbox' },
+  ]],
 ];
 
 export const settingsView = {
@@ -147,7 +150,8 @@ export const settingsView = {
     root.append(h('h1', {}, t('Server settings')));
     if (!current) return;
 
-    const forms = SETTINGS.map(([title, specs]) => {
+    // A server without a setting does not send it.
+    const forms = SETTINGS.filter(([, specs]) => specs.some((s) => s.name in current)).map(([title, specs]) => {
       const f = form(specs.map((s) => ({ ...s, label: t(s.label), value: current[s.name], ...(s.values ? { type: 'select', options: valueOptions(...s.values) } : {}) })));
       if (!session.isAdmin) lockFields(f);
       root.append(h('div', { class: 'panel' }, h('h2', { class: 'first' }, t(title)), f.el));
@@ -159,7 +163,14 @@ export const settingsView = {
         // Start from the loaded object so fields this page does not show are kept.
         const merged = { ...current };
         for (const f of forms) Object.assign(merged, f.values());
+        const turnsOff = current.webConsoleEnabled === true && merged.webConsoleEnabled === false;
+        if (turnsOff && !await confirmDialog(t('Turn off the web console'), t('This page stops working for everyone, including you. The web console can only be turned on again in SDS Manager. Turn it off?'), t('Yes'))) return;
         const saved = await attempt(() => api('PUT', '/api/server/settings', { body: merged }));
+        if (saved && turnsOff) {
+          // The host of the console notices within a second and then serves its notice.
+          setTimeout(() => location.reload(), 1500);
+          return;
+        }
         if (saved) {
           Object.assign(current, saved);
           toast(t('Settings saved.'), 'ok');

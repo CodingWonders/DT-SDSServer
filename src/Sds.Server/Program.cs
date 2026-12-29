@@ -142,6 +142,9 @@ app.UseStatusCodePages();
 // without credentials, are answered instead of being challenged with 401 Negotiate.
 app.UseCors();
 
+// After CORS, so that a console page can read why it is refused.
+app.UseMiddleware<WebConsoleGate>();
+
 // Over HTTPS the session cookie becomes SameSite=None; Secure, so a console served from another
 // host (another site) still gets it on its cross origin calls. Over HTTP it stays Lax.
 app.UseCookiePolicy(new CookiePolicyOptions
