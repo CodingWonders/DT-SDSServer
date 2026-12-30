@@ -9,7 +9,7 @@
 - Dates are ISO 8601. Fields ending in `Utc` are UTC.
 - Ids are integers for images, image groups, computers and multicast transmissions; 64 bit integers for pending devices and client logs; GUIDs for driver packages and jobs. Image groups and driver groups are addressed by **name** in URLs.
 
-Encode names in URLs: `GET /api/image-groups/Windows%2011`.
+Encode names in URLs: `GET /api/image-groups/Windows%2011`. Driver group names may contain a slash, which must be sent as `%2F`: `GET /api/driver-groups/Tower%20QBT1250%2FTower%20QCT1250`.
 
 ## Partial and full updates
 

@@ -60,7 +60,7 @@ public sealed class DriverGroupsController(DriverGroupService groups) : Controll
 
     /// <summary>Returns one driver group.</summary>
     [HttpGet("{name}")]
-    public Task<DriverGroupDto> Get(string name, CancellationToken ct) => groups.GetAsync(name, ct);
+    public Task<DriverGroupDto> Get([RouteName] string name, CancellationToken ct) => groups.GetAsync(name, ct);
 
     /// <summary>Creates a driver group.</summary>
     [HttpPost]
@@ -74,12 +74,12 @@ public sealed class DriverGroupsController(DriverGroupService groups) : Controll
     /// <summary>Replaces a driver group (properties and filters).</summary>
     [HttpPut("{name}")]
     [Authorize(Policy = SdsPolicies.Admin)]
-    public Task<DriverGroupDto> Update(string name, DriverGroupRequest request, CancellationToken ct) => groups.UpdateAsync(name, request, ct);
+    public Task<DriverGroupDto> Update([RouteName] string name, DriverGroupRequest request, CancellationToken ct) => groups.UpdateAsync(name, request, ct);
 
     /// <summary>Deletes a driver group (packages are kept).</summary>
     [HttpDelete("{name}")]
     [Authorize(Policy = SdsPolicies.Admin)]
-    public async Task<IActionResult> Delete(string name, CancellationToken ct)
+    public async Task<IActionResult> Delete([RouteName] string name, CancellationToken ct)
     {
         await groups.DeleteAsync(name, ct);
         return NoContent();
@@ -87,15 +87,15 @@ public sealed class DriverGroupsController(DriverGroupService groups) : Controll
 
     /// <summary>Lists the packages of a group.</summary>
     [HttpGet("{name}/packages")]
-    public Task<List<DriverPackageDto>> Packages(string name, CancellationToken ct) => groups.ListPackagesAsync(name, ct);
+    public Task<List<DriverPackageDto>> Packages([RouteName] string name, CancellationToken ct) => groups.ListPackagesAsync(name, ct);
 
     /// <summary>Adds packages to a group.</summary>
     [HttpPost("{name}/packages")]
     [Authorize(Policy = SdsPolicies.Admin)]
-    public Task<DriverGroupDto> AddPackages(string name, DriverGroupMembershipRequest request, CancellationToken ct) => groups.AddPackagesAsync(name, request, ct);
+    public Task<DriverGroupDto> AddPackages([RouteName] string name, DriverGroupMembershipRequest request, CancellationToken ct) => groups.AddPackagesAsync(name, request, ct);
 
     /// <summary>Removes packages from a group.</summary>
     [HttpPost("{name}/packages/remove")]
     [Authorize(Policy = SdsPolicies.Admin)]
-    public Task<DriverGroupDto> RemovePackages(string name, DriverGroupMembershipRequest request, CancellationToken ct) => groups.RemovePackagesAsync(name, request, ct);
+    public Task<DriverGroupDto> RemovePackages([RouteName] string name, DriverGroupMembershipRequest request, CancellationToken ct) => groups.RemovePackagesAsync(name, request, ct);
 }
